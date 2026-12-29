@@ -283,6 +283,24 @@ public final class Checker {
     }
 
     /** "sodium-fabric-0.6.0+mc1.21.1.jar" -> "sodium-fabric": the name without its version, to pair old and new files. */
+    /** "slowzhub-2.7.1.jar" -> "2.7.1", "malilib-fabric-1.21-0.21.10.jar" -> "1.21-0.21.10"; else the file name. */
+    static String fileVersion(String fileName) {
+        String s = fileName.replaceAll("(?i)\\.(jar|zip)$", "");
+        String b = base(fileName);
+        if (b.length() >= s.length()) return fileName;
+        String v = s.substring(b.length()).replaceAll("^[-_+ ]v?", "");
+        return v.isEmpty() ? fileName : v;
+    }
+
+    /** "litematica-fabric-1.21-0.19.61.jar" -> "Litematica", for a mod not installed yet. */
+    static String prettyName(String fileName) {
+        String b = base(fileName).replaceAll("(?i)[-_+ ](fabric|quilt|neoforge|forge|mc)$", "").replaceAll("[-_]+", " ").trim();
+        if (b.isEmpty()) return fileName;
+        StringBuilder out = new StringBuilder();
+        for (String w : b.split(" ")) if (!w.isEmpty()) out.append(out.length() > 0 ? " " : "").append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        return out.toString();
+    }
+
     static String base(String fileName) {
         String s = fileName.toLowerCase(Locale.ROOT);
         if (s.endsWith(".jar")) s = s.substring(0, s.length() - 4);
@@ -523,8 +541,11 @@ public final class Checker {
         Local l = forced;
         for (Local x : locals) {
             if (l != null) break;
+            boolean match = pat != null ? pat.matcher(x.fileName).matches() : base(x.fileName).equals(b);
+            // already taken by a modpack (same file there, or the pack updates it): not a new mod, nothing to add
+            if (match && claimed.contains(x.rel) && forced == null) return;
             if (claimed.contains(x.rel)) continue;
-            if (pat != null ? pat.matcher(x.fileName).matches() : base(x.fileName).equals(b)) {
+            if (match) {
                 l = x;
                 break;
             }
@@ -985,9 +1006,9 @@ public final class Checker {
         c.claimed.add(path);
         Item it = new Item();
         it.id = "pack:" + c.url + "#" + (path.startsWith("mods/") ? "mods/" + b : path);
-        it.name = oldLocal != null ? oldLocal.name() : fileName;
+        it.name = oldLocal != null ? oldLocal.name() : prettyName(fileName);
         it.oldVersion = oldLocal != null ? oldLocal.version() : oldFile != null ? fileName : null;
-        it.newVersion = (c.version == null || c.version.isEmpty() ? "" : c.version + " · ") + fileName;
+        it.newVersion = fileVersion(fileName);
         it.oldFile = oldFile;
         it.dest = path;
         it.fileName = fileName;
