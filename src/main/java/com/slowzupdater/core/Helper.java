@@ -484,6 +484,7 @@ public final class Helper {
             frame.setMinimumSize(new Dimension(720, 360));
             frame.setLocationRelativeTo(null);
             refresh();
+            if (plan.checkNow && cfg.configured()) recheck();
             frame.setVisible(true);
             frame.setAlwaysOnTop(true);
             frame.toFront();

@@ -52,29 +52,27 @@ public final class PreLaunch implements PreLaunchEntrypoint {
                 Runtime.getRuntime().halt(0);
             }
         }
-        if (!Game.cfg.checkOnLaunch) return;
-        CompletableFuture<Checker.Result> f = Game.check(false);
-        Checker.Result r;
-        try {
-            r = f.get(Math.max(1, Game.cfg.launchTimeoutSeconds), TimeUnit.SECONDS);
-        } catch (TimeoutException e) {
-            Game.LOG.info("SlowzUpdater: still checking, the result will be in the main menu");
-            return;
+        if (!Game.cfg.askOnLaunch && !Game.cfg.checkOnLaunch) return;
+        Checker.Result r = null;
+        if (Game.cfg.checkOnLaunch) {
+            CompletableFuture<Checker.Result> f = Game.check(false);
+            try {
+                r = f.get(Math.max(1, Game.cfg.launchTimeoutSeconds), TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                Game.LOG.info("SlowzUpdater: still checking; the window looks on its own");
+            }
         }
         if (!Game.cfg.askOnLaunch) return;
-        // with no source chosen yet the window opens anyway: it is where sources are added
-        if (!r.unconfigured) {
-            if (r.items.isEmpty()) return;
-            // the window opens again only when something it has not shown yet turns up
-            boolean fresh = false;
-            for (Item i : r.items) if (!Game.st.prompted.contains(i.key())) fresh = true;
-            if (!fresh) return;
-        }
+        // the window opens on every launch: to update, to add sources, or to choose not to open the game
+        boolean checkNow = r == null;
+        if (r == null) r = new Checker.Result();
         for (Item i : r.items) Game.st.prompted.add(i.key());
         Game.st.save(game);
         List<Item> copies = new ArrayList<>();
         for (Item i : r.items) copies.add(i.copy());
-        Process h = Game.helper("choose", Game.plan(copies, r.packIndex, true), false, true);
+        Plan plan = Game.plan(copies, r.packIndex, true);
+        plan.checkNow = checkNow;
+        Process h = Game.helper("choose", plan, false, true);
         String line;
         try (BufferedReader br = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
             line = br.readLine();

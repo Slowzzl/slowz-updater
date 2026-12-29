@@ -182,8 +182,38 @@ public final class Data {
             return JsonParser.parseString(new String(r.body(), StandardCharsets.UTF_8));
         }
 
+        /** where GitHub API answers are kept (set by the checker): asked again with their ETag, which GitHub does not count */
+        public static volatile Path apiCache;
+
         public static JsonElement get(String url, Map<String, String> headers) throws IOException {
-            return json(send(req(url, headers, Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofByteArray()), url);
+            Path dir = apiCache;
+            if (dir == null || !url.startsWith("https://api.github.com/"))
+                return json(send(req(url, headers, Duration.ofSeconds(20)).GET().build(), HttpResponse.BodyHandlers.ofByteArray()), url);
+            String key = Hashes.of(url.getBytes(StandardCharsets.UTF_8), "SHA-1").substring(0, 16);
+            Path body = dir.resolve(key + ".json"), tagF = dir.resolve(key + ".etag");
+            HttpRequest.Builder b = req(url, headers, Duration.ofSeconds(20)).GET();
+            if (Files.exists(body) && Files.exists(tagF)) b.header("If-None-Match", Files.readString(tagF).trim());
+            HttpResponse<byte[]> r;
+            try {
+                r = send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+            } catch (IOException e) {
+                if (Files.exists(body)) return JsonParser.parseString(Files.readString(body));
+                throw e;
+            }
+            if (r.statusCode() == 304 && Files.exists(body)) return JsonParser.parseString(Files.readString(body));
+            if ((r.statusCode() == 403 || r.statusCode() == 429) && Files.exists(body))
+                return JsonParser.parseString(Files.readString(body)); // GitHub's hourly limit: the last answer is used
+            if (r.statusCode() == 403 || r.statusCode() == 429) throw new IOException(L.t("err_gh_limit"));
+            JsonElement j = json(r, url);
+            try {
+                Files.createDirectories(dir);
+                Files.write(body, r.body());
+                String t = r.headers().firstValue("ETag").orElse("");
+                if (t.isEmpty()) Files.deleteIfExists(tagF);
+                else Files.writeString(tagF, t);
+            } catch (IOException ignored) {
+            }
+            return j;
         }
 
         public static JsonElement post(String url, JsonElement body, Map<String, String> headers) throws IOException {
@@ -492,6 +522,8 @@ public final class Data {
         public List<String> relaunch = new ArrayList<>();
         public List<Item> items = new ArrayList<>();
         public List<LocalMod> mods = new ArrayList<>();
+        /** the window looks for updates itself (the game did not finish looking in time) */
+        public boolean checkNow;
         /** pack url -> (path -> sha1) of the new pack version, saved once the files are in place */
         public Map<String, Map<String, String>> packIndex = new HashMap<>();
 

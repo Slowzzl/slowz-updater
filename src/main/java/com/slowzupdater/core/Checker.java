@@ -170,6 +170,7 @@ public final class Checker {
     public static Result check(Config cfg, State st, Path game, String mc, List<LocalMod> mods, boolean fullPacks, Consumer<String> status) {
         Result r = new Result();
         RELEASES.clear();
+        Net.apiCache = game.resolve("slowzupdater").resolve("cache").resolve("api");
         List<Local> locals = locals(cfg, game, mods, r);
         if (!cfg.configured()) {
             r.unconfigured = true;
@@ -598,6 +599,7 @@ public final class Checker {
     /** Every mod in mods/, its chosen source, and whether Modrinth / CurseForge (with a key) know that exact file. */
     public static List<ModInfo> discover(Config cfg, State st, Path game, List<LocalMod> mods, Consumer<String> status) {
         Result r = new Result();
+        Net.apiCache = game.resolve("slowzupdater").resolve("cache").resolve("api");
         List<Local> locals = locals(cfg, game, mods, r);
         status.accept(L.t("st_hashing", locals.size()));
         Map<String, Local> bySha = new LinkedHashMap<>();

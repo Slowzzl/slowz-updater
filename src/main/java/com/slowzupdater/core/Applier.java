@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.function.LongConsumer;
 import java.util.stream.Stream;
@@ -84,20 +86,27 @@ public final class Applier {
         Path backup = game.resolve("slowzupdater").resolve("backup").resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")));
         List<String> errors = new ArrayList<>();
         int i = 0, n = plan.items.size();
+        // a file put in place by this plan is never moved away again by a later item of the same plan (two sources
+        // offering the same mod, or a modpack listing a removal of what another item just installed)
+        Set<String> placed = new HashSet<>();
         for (Item it : plan.items) {
             i++;
+            if (it.remove && it.oldFile != null && placed.contains(it.oldFile)) continue;
+            if (!it.remove && it.dest != null && placed.contains(it.dest)) continue;
             try {
                 if (!it.remove && !it.manual() && (it.staged == null || !Files.isRegularFile(Path.of(it.staged)))) {
                     log.line(L.t("prog_dl", it.name, i, n));
                     stage(game, it, null);
                 }
                 if (it.manual()) continue;
-                if (it.oldFile != null && (it.remove || !it.oldFile.equals(it.dest))) move(game.resolve(it.oldFile), backup.resolve(it.oldFile), retrySeconds);
+                if (it.oldFile != null && !placed.contains(it.oldFile) && (it.remove || !it.oldFile.equals(it.dest)))
+                    move(game.resolve(it.oldFile), backup.resolve(it.oldFile), retrySeconds);
                 if (!it.remove) {
                     Path d = game.resolve(it.dest);
                     if (Files.exists(d)) move(d, backup.resolve(it.dest), retrySeconds);
                     Files.createDirectories(d.getParent());
                     move(Path.of(it.staged), d, retrySeconds);
+                    placed.add(it.dest);
                 }
             } catch (Exception e) {
                 errors.add(it.name + ": " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
