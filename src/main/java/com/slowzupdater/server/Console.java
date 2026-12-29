@@ -88,6 +88,20 @@ public final class Console {
      */
     public static void inMods(Path game, String mc) {
         Config cfg = setup(game);
+        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        Path pend = Plan.pending(game);
+        if (!windows && Files.exists(pend)) {
+            // left from a start where the server was killed before it could put them in place
+            try {
+                say(L.t("c_pending"));
+                Plan p = Plan.read(pend);
+                report(Applier.apply(p, 0, Console::say), p.items.size());
+                Files.deleteIfExists(pend);
+                say(L.t("c_next"));
+            } catch (Exception e) {
+                say(L.t("c_fail", e.getMessage()));
+            }
+        }
         try {
             List<Item> chosen;
             try {
@@ -97,6 +111,13 @@ public final class Console {
                 return;
             }
             if (chosen.isEmpty()) return;
+            if (!windows) {
+                // Linux / macOS let files of a running server be swapped: in place now, so a killed server loses nothing
+                say(L.t("c_apply", chosen.size()));
+                report(Applier.apply(plan(game, chosen), 0, Console::say), chosen.size());
+                say(L.t("c_next"));
+                return;
+            }
             for (Item it : chosen) {
                 try {
                     Applier.stage(game, it, null);
@@ -417,9 +438,9 @@ public final class Console {
         for (int i = 0; i < items.size(); i++) {
             Item it = items.get(i);
             String from = it.oldVersion == null ? L.t("c_new") : it.oldVersion;
-            String to = it.remove ? L.t("c_remove") : it.manual() ? L.t("c_manual") : it.newVersion;
+            String to = it.remove ? L.t("client-only".equals(it.channel) ? "c_remove_side" : "c_remove") : it.manual() ? L.t("c_manual") : it.newVersion;
             String mark = it.manual() ? " " : it.selected ? "*" : " ";
-            String extra = it.channel != null && !it.channel.isEmpty() && !it.channel.equals("release") ? " [" + it.channel + "]" : "";
+            String extra = it.channel != null && !it.channel.isEmpty() && !it.channel.equals("release") && !it.remove ? " [" + it.channel + "]" : "";
             say(String.format("%" + w + "d) %s %-34s %s -> %s  (%s)%s", i + 1, mark, cut(it.name, 34), cut(from, 28), cut(to, 34), it.source, extra));
         }
     }

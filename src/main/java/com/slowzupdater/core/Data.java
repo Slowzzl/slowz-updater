@@ -414,6 +414,15 @@ public final class Data {
             c.github.removeIf(g -> g == null || g.repo == null || g.repo.isBlank());
             for (GitHub g : c.github) if (g.pattern == null) g.pattern = "";
             c.packs.removeIf(s -> s == null || s.isBlank());
+            // github.com/owner/repo/releases and github.com/owner/repo are the same modpack: keep one owner/repo
+            java.util.regex.Pattern gh = java.util.regex.Pattern.compile("^(?i)(?:https?://)?(?:www\\.)?github\\.com/([^/\\s]+)/([^/\\s#?]+?)(?:\\.git)?(?:/.*)?$");
+            List<String> norm = new ArrayList<>();
+            for (String p : c.packs) {
+                java.util.regex.Matcher m = gh.matcher(p.trim());
+                String n = m.matches() ? m.group(1) + "/" + m.group(2) : p.trim();
+                if (!norm.contains(n)) norm.add(n);
+            }
+            c.packs = norm;
             if (fresh) c.save(game);
             return c;
         }

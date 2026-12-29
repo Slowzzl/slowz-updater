@@ -169,6 +169,7 @@ public final class Checker {
      */
     public static Result check(Config cfg, State st, Path game, String mc, List<LocalMod> mods, boolean fullPacks, Consumer<String> status) {
         Result r = new Result();
+        RELEASES.clear();
         List<Local> locals = locals(cfg, game, mods, r);
         if (!cfg.configured()) {
             r.unconfigured = true;
@@ -467,7 +468,34 @@ public final class Checker {
     }
 
     // ------------------------------------------------------------------ GitHub releases
+    private static final Map<String, JsonArray> RELEASES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * A repository listed without a file pattern holds several mods, one release per version (like Slowzzl/slowz-mods):
+     * every mod here is matched by name to the newest release jar with that name. Only .jar files count; modpack
+     * files (.zip, .mrpack) in the same repository are not looked at.
+     */
+    private static void githubMany(Config.GitHub g, List<Local> locals, Set<String> claimed, Result r) throws IOException {
+        Map<String, Boolean> names = new HashMap<>();
+        for (JsonElement re : releases(g.repo)) {
+            JsonObject rel = re.getAsJsonObject();
+            if (rel.has("draft") && rel.get("draft").getAsBoolean()) continue;
+            for (JsonElement ae : rel.getAsJsonArray("assets")) {
+                String n = str(ae.getAsJsonObject(), "name").toLowerCase(Locale.ROOT);
+                if (n.endsWith(".jar") && !n.contains("-sources") && !n.contains("-dev")) names.put(base(n), true);
+            }
+        }
+        for (Local l : locals) {
+            if (claimed.contains(l.rel) || !names.containsKey(base(l.fileName))) continue;
+            github(new Config.GitHub(g.repo, ""), List.of(l), claimed, r, l);
+        }
+    }
+
     private static void github(Config.GitHub g, List<Local> locals, Set<String> claimed, Result r, Local forced) throws IOException {
+        if (forced == null && g.pattern.isBlank()) {
+            githubMany(g, locals, claimed, r);
+            return;
+        }
         // the newest release that has a matching jar: one repository can hold the releases of several mods
         Pattern pat = g.pattern.isBlank() ? null : glob(g.pattern);
         if (pat == null && forced != null) pat = Pattern.compile(Pattern.quote(base(forced.fileName)) + "[-_+ ]v?\\d.*\\.jar", Pattern.CASE_INSENSITIVE);
@@ -529,7 +557,11 @@ public final class Checker {
 
     /** The newest releases of a repository, newest first. */
     private static JsonArray releases(String repo) throws IOException {
-        return Net.get("https://api.github.com/repos/" + repo + "/releases?per_page=40", Map.of("Accept", "application/vnd.github+json")).getAsJsonArray();
+        JsonArray a = RELEASES.get(repo);
+        if (a != null) return a;
+        a = Net.get("https://api.github.com/repos/" + repo + "/releases?per_page=100", Map.of("Accept", "application/vnd.github+json")).getAsJsonArray();
+        RELEASES.put(repo, a);
+        return a;
     }
 
     // ------------------------------------------------------------------ a direct link to a jar
@@ -736,6 +768,8 @@ public final class Checker {
         List<Local> locals;
         Set<String> claimed;
         Map<String, String> index = new LinkedHashMap<>();
+        /** files the pack has, but not for this side (client-only mods on a server) */
+        Set<String> notHere = new HashSet<>();
         Result r;
     }
 
@@ -790,7 +824,11 @@ public final class Checker {
                 for (JsonElement fe : idx.getAsJsonArray("files")) {
                     JsonObject f = fe.getAsJsonObject();
                     JsonObject env = f.has("env") ? f.getAsJsonObject("env") : null;
-                    if (env != null && "unsupported".equals(str(env, side))) continue;
+                    if (env != null && "unsupported".equals(str(env, side))) {
+                        String np = safe(str(f, "path"));
+                        if (np != null) c.notHere.add(np);
+                        continue;
+                    }
                     String path = safe(str(f, "path"));
                     JsonArray dl = f.getAsJsonArray("downloads");
                     if (path == null || dl == null || dl.isEmpty()) continue;
@@ -819,7 +857,10 @@ public final class Checker {
                         // a plain zip has no side marks: a server leaves out client-only mods and client files
                         if (side.equals("server")) {
                             if (rr.startsWith("resourcepacks/") || rr.startsWith("shaderpacks/")) continue;
-                            if (rr.startsWith("mods/") && rr.endsWith(".jar") && clientOnly(zf, e)) continue;
+                            if (rr.startsWith("mods/") && rr.endsWith(".jar") && clientOnly(zf, e)) {
+                                c.notHere.add(rr);
+                                continue;
+                            }
                         }
                     }
                     boolean exists = Files.exists(game.resolve(rel));
@@ -833,12 +874,26 @@ public final class Checker {
                     packFile(c, rel, "zip:" + cache.toAbsolutePath() + "!" + n, sha1, "", e.getSize(), null);
                 }
             }
-            // files the previous version of this pack installed and the new one dropped
+            // files the previous version of this pack installed and the new one dropped. Only when the pack is still the
+            // same kind of file (a link that went from a big zip to a .mrpack lists files differently: nothing is
+            // deleted then), and never a file changed since the pack put it there.
             if (c.version == null || c.version.isEmpty()) c.version = res[1];
+            String kind = plain ? "plain" : zf == null ? "json" : zf.getEntry("modrinth.index.json") != null ? "mrpack" : "cf";
             Map<String, String> before = st.packs.getOrDefault(url, Map.of());
-            for (String p : before.keySet()) {
+            boolean sameKind = kind.equals(before.get("#kind"));
+            for (Map.Entry<String, String> be : before.entrySet()) {
+                String p = be.getKey();
                 if (p.startsWith("#")) continue;
                 if (c.index.containsKey(p) || claimed.contains(p) || !Files.exists(game.resolve(p))) continue;
+                boolean wrongSide = c.notHere.contains(p);
+                if (!wrongSide && !sameKind) continue;
+                if (!wrongSide && be.getValue() != null && !be.getValue().isEmpty()) {
+                    try {
+                        if (!Hashes.of(game.resolve(p), "SHA-1").equalsIgnoreCase(be.getValue())) continue;
+                    } catch (IOException ex) {
+                        continue;
+                    }
+                }
                 Item it = new Item();
                 it.id = "pack:" + url + "#rm:" + p;
                 it.name = p.substring(p.lastIndexOf('/') + 1);
@@ -850,9 +905,29 @@ public final class Checker {
                 it.pack = true;
                 it.packUrl = url;
                 it.source = c.name;
+                it.channel = wrongSide ? (side.equals("server") ? "client-only" : "server-only") : "release";
                 r.items.add(it);
-                claimed.add(p);
             }
+            // the pack's own client-only files sitting on a server (put there by an older version): they break it
+            Set<String> listed = new HashSet<>();
+            for (Item x : r.items) if (x.remove && url.equals(x.packUrl)) listed.add(x.oldFile);
+            for (String p : c.notHere) {
+                if (listed.contains(p) || claimed.contains(p) || !p.startsWith("mods/") || !Files.exists(game.resolve(p))) continue;
+                Item it = new Item();
+                it.id = "pack:" + url + "#rm:" + p;
+                it.name = p.substring(p.lastIndexOf('/') + 1);
+                it.oldVersion = it.name;
+                it.oldFile = p;
+                it.dest = p;
+                it.fileName = it.name;
+                it.remove = true;
+                it.pack = true;
+                it.packUrl = url;
+                it.source = c.name;
+                it.channel = side.equals("server") ? "client-only" : "server-only";
+                r.items.add(it);
+            }
+            c.index.put("#kind", kind);
             if (c.version != null && !c.version.isEmpty()) c.index.put("#version", c.version);
             c.index.put("#name", c.name);
             r.packIndex.put(url, c.index);

@@ -129,6 +129,9 @@ public final class L {
         k("c_found", "%d atualizações (%d mods conferidos):", "%d updates (%d mods checked):");
         k("c_new", "novo", "new");
         k("c_remove", "apagar (saiu do modpack)", "delete (dropped by the modpack)");
+        k("c_remove_side", "apagar (mod só de cliente, quebra o servidor)", "delete (client-only mod, breaks the server)");
+        k("c_next", "Os mods novos já estão na pasta e passam a valer quando o servidor reiniciar. Dica: use o slowzupdater-server.jar como arquivo de início para valerem já neste início.",
+                "The new mods are in the folder and take effect when the server restarts. Tip: use slowzupdater-server.jar as the start file so they take effect on this start.");
         k("c_manual", "baixar no site", "download on the site");
         k("err_no_packs", "Nenhum modpack nas fontes (config/slowzupdater.json, \"packs\").", "No modpack in the sources (config/slowzupdater.json, \"packs\").");
         k("c_help", """

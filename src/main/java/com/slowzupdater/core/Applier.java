@@ -134,7 +134,10 @@ public final class Applier {
         State st = State.load(game);
         for (Map.Entry<String, Map<String, String>> e : plan.packIndex.entrySet()) {
             Map<String, String> now = new HashMap<>(e.getValue());
-            for (Map.Entry<String, String> old : st.packs.getOrDefault(e.getKey(), Map.of()).entrySet())
+            Map<String, String> prev = st.packs.getOrDefault(e.getKey(), Map.of());
+            // a pack that changed kind (big zip -> .mrpack) starts a fresh list: the old one is not carried over
+            if (!java.util.Objects.equals(prev.get("#kind"), now.get("#kind"))) prev = Map.of();
+            for (Map.Entry<String, String> old : prev.entrySet())
                 if (!now.containsKey(old.getKey()) && Files.exists(game.resolve(old.getKey()))) now.put(old.getKey(), old.getValue());
             st.packs.put(e.getKey(), now);
         }
