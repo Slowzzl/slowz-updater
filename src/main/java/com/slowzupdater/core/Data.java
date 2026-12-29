@@ -349,7 +349,7 @@ public final class Data {
         /** same = start the server in this same Java (no extra memory); child = start a second Java and wait for it */
         public String serverLaunch = "same";
         /** how long the console waits for an answer before going on by itself (a panel restarting the server is not blocked) */
-        public int serverWaitSeconds = 30;
+        public int serverWaitSeconds = 120;
         /** what happens when nobody answers in time: skip, or all (every release update) */
         public String serverDefault = "skip";
         /** players who join get the server's mod list and can download whatever they are missing, then rejoin by themselves */
@@ -409,6 +409,7 @@ public final class Data {
             if (c.serverJar == null) c.serverJar = "";
             if (c.serverLaunch == null || c.serverLaunch.isBlank()) c.serverLaunch = "same";
             if (c.serverDefault == null || c.serverDefault.isBlank()) c.serverDefault = "skip";
+            if (c.serverWaitSeconds == 30) c.serverWaitSeconds = 120; // the old default was too short
             c.serverWaitSeconds = Math.max(0, Math.min(3600, c.serverWaitSeconds));
             c.github.removeIf(g -> g == null || g.repo == null || g.repo.isBlank());
             for (GitHub g : c.github) if (g.pattern == null) g.pattern = "";

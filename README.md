@@ -76,7 +76,7 @@ Antes do jogo abrir: **Atualizar e abrir**, **Abrir sem instalar** ou **Não abr
 | `language` | `""` | idioma do console do servidor (`pt_br` ou `en_us`) |
 | `serverJar` | `""` | jar que o `slowzupdater-server.jar` inicia (vazio = acha sozinho) |
 | `serverLaunch` | `same` | `same` = mesmo Java; `child` = um segundo Java (use se o servidor não abrir com `same`) |
-| `serverWaitSeconds` | `30` | quanto o console espera a resposta (0 = não pergunta) |
+| `serverWaitSeconds` | `120` | quanto o console espera a primeira resposta (0 = não pergunta); depois do primeiro comando não há mais limite |
 | `serverDefault` | `skip` | sem resposta: `skip` (não atualiza) ou `all` (atualiza tudo) |
 | `syncClients` | `true` | manda a lista de mods para quem entra |
 | `serveFiles` | `true` | o servidor envia os mods que não estão em site nenhum |

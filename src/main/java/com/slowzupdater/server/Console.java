@@ -152,6 +152,7 @@ public final class Console {
     }
 
     private static List<Checker.ModInfo> modList = List.of();
+    private static boolean noTimer;
 
     static List<Item> interact(Config cfg, Path game, String mc) throws IOException {
         say(L.t("c_head", Version.V));
@@ -163,9 +164,11 @@ public final class Console {
         else if (items.isEmpty()) return List.of();
         say(L.t("c_help"));
         while (true) {
-            int wait = first ? cfg.serverWaitSeconds : 600;
+            // the countdown only runs until someone types something; after that it waits for as long as it takes
+            int wait = first && !noTimer ? cfg.serverWaitSeconds : -1;
             boolean all = cfg.serverDefault.equalsIgnoreCase("all") && !items.isEmpty();
-            say(L.t("c_wait", wait, L.t(all ? "c_def_all" : "c_def_skip")));
+            if (wait < 0) say(L.t("c_wait_free"));
+            else say(L.t("c_wait", wait, L.t(all ? "c_def_all" : "c_def_skip")));
             String line = readLine(wait);
             if (line == null) {
                 say(L.t("c_timeout", L.t(all ? "c_def_all" : "c_def_skip")));
@@ -173,8 +176,17 @@ public final class Console {
             }
             first = false;
             String raw = line.trim(), l = raw.toLowerCase(Locale.ROOT);
+            // a link pasted alone is a modpack to add
+            if (l.startsWith("http://") || l.startsWith("https://") || l.startsWith("github.com/")) {
+                raw = "modpack " + raw;
+                l = raw.toLowerCase(Locale.ROOT);
+            }
             String cmd = l.split("\\s+")[0], rest = raw.length() > cmd.length() ? raw.substring(cmd.length()).trim() : "";
             switch (cmd) {
+                case "esperar", "wait", "pausar", "pause" -> {
+                    noTimer = true;
+                    say(L.t("c_timer_off"));
+                }
                 case "", "pular", "skip", "n", "nao", "não", "no" -> {
                     return List.of();
                 }
@@ -199,9 +211,13 @@ public final class Console {
                         if (pk.isEmpty()) say(L.t(cfg.packs.isEmpty() ? "c_no_pack" : "c_pack_same"));
                         else return pk;
                     } else {
-                        if (!cfg.packs.contains(rest)) cfg.packs.add(rest);
+                        String link = normPack(rest);
+                        if (!cfg.packs.contains(link)) cfg.packs.add(link);
                         cfg.save(game);
-                        say(L.t("c_pack_added", rest));
+                        say(L.t("c_pack_added", link));
+                        say(L.t("c_looking"));
+                        r = Checker.check(cfg, st, game, mc, ModJar.scan(game), false, s -> {});
+                        items = show(r);
                     }
                 }
                 case "modpacks" -> {
@@ -226,7 +242,19 @@ public final class Console {
                     modList = Checker.discover(cfg, st, game, ModJar.scan(game), s -> {});
                     printMods(cfg);
                 }
-                case "fonte", "source" -> setSource(cfg, game, rest);
+                case "fonte", "source" -> {
+                    if (rest.isEmpty() || rest.matches("\\d+(-\\d+)?") || modList.isEmpty()) {
+                        if (modList.isEmpty()) {
+                            say(L.t("c_discover"));
+                            modList = Checker.discover(cfg, st, game, ModJar.scan(game), s -> {});
+                        }
+                        if (rest.isEmpty() || rest.matches("\\d+(-\\d+)?")) {
+                            printMods(cfg);
+                            continue;
+                        }
+                    }
+                    setSource(cfg, game, rest);
+                }
                 case "ignorar", "ignore" -> {
                     List<Item> picked = numbers(l.substring(cmd.length()), items);
                     for (Item it : picked) {
@@ -257,6 +285,12 @@ public final class Console {
                 }
             }
         }
+    }
+
+    /** GitHub links become owner/repo, so the same modpack is not added twice. */
+    private static String normPack(String link) {
+        Matcher m = Pattern.compile("^(?i)(?:https?://)?(?:www\\.)?github\\.com/([^/\\s]+)/([^/\\s#?]+?)(?:\\.git)?(?:/.*)?$").matcher(link.trim());
+        return m.matches() ? m.group(1) + "/" + m.group(2) : link.trim();
     }
 
     /** Prints a check: errors, the modpacks with their versions, and the numbered list. */
@@ -395,8 +429,8 @@ public final class Console {
      * nothing typed after the answer is taken from the server's own console.
      */
     static String readLine(int seconds) {
-        if (seconds <= 0) return null;
-        long end = System.currentTimeMillis() + seconds * 1000L;
+        if (seconds == 0) return null;
+        long end = seconds < 0 ? Long.MAX_VALUE : System.currentTimeMillis() + seconds * 1000L;
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         try {
             while (System.currentTimeMillis() < end) {
@@ -405,7 +439,7 @@ public final class Console {
                     if (c < 0) return null;
                     if (c == '\n') return b.toString(StandardCharsets.UTF_8).replace("\r", "");
                     b.write(c);
-                    end = Math.max(end, System.currentTimeMillis() + 60_000);
+                    if (end != Long.MAX_VALUE) end = Math.max(end, System.currentTimeMillis() + 60_000);
                 }
                 Thread.sleep(100);
             }

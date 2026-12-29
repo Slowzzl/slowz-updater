@@ -137,6 +137,7 @@ public final class L {
                   1 3 5-8           atualiza só esses números
                   modpack           atualiza só o modpack
                   pular             abre o servidor sem instalar (Enter vazio também)
+                  esperar           desliga a contagem (qualquer comando também desliga)
                   parar             não abre o servidor
                   ignorar 4 6       esconde essas versões (não aparecem mais)
                   reinstalar        lista o modpack inteiro de novo (arquivos e configs)
@@ -154,6 +155,7 @@ public final class L {
                   1 3 5-8           updates only those numbers
                   modpack           updates only the modpack
                   skip              starts the server without installing (empty Enter too)
+                  wait              turns the countdown off (any command does too)
                   stop              does not start the server
                   ignore 4 6        hides those versions (they will not show again)
                   reinstall         lists the whole modpack again (files and configs)
@@ -168,6 +170,9 @@ public final class L {
                   check             looks again""");
         k("c_setup", "Nenhuma fonte escolhida ainda: nada foi procurado. Use modpack <link>, fontes / fonte, e depois conferir.",
                 "No source chosen yet: nothing was looked up. Use modpack <link>, sources / source, then check.");
+        k("c_wait_free", "Digite um comando e aperte Enter (sem limite de tempo; Enter vazio abre sem atualizar).", "Type a command and press Enter (no time limit; empty Enter starts without updating).");
+        k("c_timer_off", "Contagem desligada: espero o tempo que precisar.", "Countdown off: I will wait as long as needed.");
+        k("c_looking", "Procurando...", "Looking...");
         k("c_stopped", "Parado: o servidor não vai abrir.", "Stopped: the server will not start.");
         k("c_no_pack", "Nenhum modpack nas fontes. Adicione com: modpack <link>", "No modpack in the sources. Add one with: modpack <link>");
         k("c_pack_same", "O modpack já está na versão mais nova.", "The modpack is already on its newest version.");
@@ -186,7 +191,7 @@ public final class L {
         k("c_src_all", "Fonte padrão dos mods: %s (digite conferir)", "Default mod source: %s (type check)");
         k("c_src_list_first", "Digite fontes primeiro para ver os números.", "Type sources first to see the numbers.");
         k("c_src_set", "%s: fonte %s", "%s: source %s");
-        k("c_wait", "Digite um comando e aperte Enter (sem resposta em %d s: %s).", "Type a command and press Enter (no answer in %d s: %s).");
+        k("c_wait", "Digite um comando e aperte Enter. Enter vazio = abre o servidor agora, sem esperar (sem resposta em %d s: %s).", "Type a command and press Enter. Empty Enter = start the server now, no waiting (no answer in %d s: %s).");
         k("c_def_skip", "abre sem atualizar", "starts without updating");
         k("c_def_all", "atualiza tudo e abre", "updates everything and starts");
         k("c_timeout", "Ninguém respondeu: %s.", "Nobody answered: %s.");

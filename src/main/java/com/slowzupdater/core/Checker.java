@@ -701,6 +701,20 @@ public final class Checker {
     private static final List<String> PLAIN_DIRS = List.of("mods/", "config/", "defaultconfigs/", "kubejs/", "resourcepacks/", "shaderpacks/",
             "datapacks/", "global_packs/", "scripts/");
 
+    /** A jar inside a zip whose fabric.mod.json says "environment": "client". */
+    private static boolean clientOnly(ZipFile zf, ZipEntry jar) {
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(zf.getInputStream(jar))) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                if (!e.getName().equals("fabric.mod.json")) continue;
+                JsonObject o = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+                return "client".equals(str(o, "environment"));
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
     /** In a plain zip: "" if mods/ is at the top, "Name/" if it sits in one folder, null if there is no mods/ at all. */
     private static String plainBase(ZipFile zf) {
         Enumeration<? extends ZipEntry> en = zf.entries();
@@ -802,6 +816,11 @@ public final class Checker {
                     if (plain) {
                         String rr = rel;
                         if (PLAIN_DIRS.stream().noneMatch(rr::startsWith)) continue;
+                        // a plain zip has no side marks: a server leaves out client-only mods and client files
+                        if (side.equals("server")) {
+                            if (rr.startsWith("resourcepacks/") || rr.startsWith("shaderpacks/")) continue;
+                            if (rr.startsWith("mods/") && rr.endsWith(".jar") && clientOnly(zf, e)) continue;
+                        }
                     }
                     boolean exists = Files.exists(game.resolve(rel));
                     // configs only change on a full reinstall (or when the file is new): the player's settings stay
