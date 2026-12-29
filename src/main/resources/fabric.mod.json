@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "slowzupdater",
+  "version": "${version}",
+  "name": "SlowzUpdater",
+  "description": "Atualiza mods e modpacks (GitHub, Modrinth, CurseForge) sem baixar nada na mão: escolha o que atualizar numa janela antes do jogo carregar ou no painel do menu principal; aplica ao fechar o jogo ou reabre o jogo sozinho.",
+  "authors": ["slowz"],
+  "contact": { "sources": "https://github.com/Slowzzl/slowz-updater", "issues": "https://github.com/Slowzzl/slowz-updater/issues" },
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "preLaunch": ["com.slowzupdater.fabric.PreLaunch"],
+    "main": ["com.slowzupdater.fabric.ServerMain"],
+    "client": ["com.slowzupdater.fabric.ClientMain"]
+  },
+  "depends": { "fabricloader": ">=0.16.0", "minecraft": "~1.21.1", "java": ">=21", "fabric-api": "*" }
+}
