@@ -458,6 +458,10 @@ public final class Helper {
             JButton update = new JButton(L.t("update"));
             update.setFont(update.getFont().deriveFont(Font.BOLD));
             update.addActionListener(e -> update());
+            JButton quit = new JButton(L.t("dont_launch"));
+            quit.setToolTipText(L.t("dont_launch_tip"));
+            quit.addActionListener(e -> quit());
+            act.add(quit);
             act.add(skip);
             act.add(update);
             row2.add(act, BorderLayout.EAST);
@@ -533,6 +537,16 @@ public final class Helper {
                 cfg.askOnLaunch = false;
                 cfg.save(game);
             }
+        }
+
+        /** "Don't launch": nothing is updated and the game does not open. */
+        void quit() {
+            if (decided) return;
+            decided = true;
+            saveDontAsk();
+            answer("QUIT");
+            frame.dispose();
+            System.exit(0);
         }
 
         void skip() {

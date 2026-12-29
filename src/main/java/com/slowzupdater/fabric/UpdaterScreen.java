@@ -68,7 +68,8 @@ public final class UpdaterScreen extends Screen {
     protected void init() {
         w = Math.min(width - 16, 600);
         left = (width - w) / 2;
-        listTop = 38;
+        var lr = Game.last;
+        listTop = 38 + (lr == null || full ? 0 : Math.min(2, lr.packs.size()) * 11);
         listBottom = height - 62;
         scroll = Mth.clamp(scroll, 0, Math.max(0, rows.size() - visible()));
         int ya = height - 54, yb = height - 30, gap = 4;
@@ -127,6 +128,7 @@ public final class UpdaterScreen extends Screen {
         if (f != null && !f.isDone()) return Component.literal(Game.status).withStyle(ChatFormatting.GRAY);
         var r = Game.last;
         if (r == null) return Component.empty();
+        if (r.unconfigured) return Component.translatable("slowzupdater.unconfigured").withStyle(ChatFormatting.GOLD);
         if (!r.errors.isEmpty()) return Component.translatable("slowzupdater.problems", r.errors.get(0)).withStyle(ChatFormatting.RED);
         return r.items.isEmpty() ? Component.translatable("slowzupdater.none", r.scanned).withStyle(ChatFormatting.GREEN)
                 : Component.translatable("slowzupdater.found", r.items.size(), r.scanned).withStyle(ChatFormatting.YELLOW);
@@ -147,9 +149,24 @@ public final class UpdaterScreen extends Screen {
         g.drawCenteredString(font, title, width / 2, 8, 0xFFFFFFFF);
         Component st = statusLine();
         g.drawCenteredString(font, font.substrByWidth(st, w).getString(), width / 2, 22, st.getStyle().getColor() == null ? 0xFFB0BEC5 : 0xFF000000 | st.getStyle().getColor().getValue());
+        var lr = Game.last;
+        if (lr != null && !full) {
+            int py = 34;
+            for (var p : lr.packs) {
+                if (py > listTop - 10) break;
+                String from = p.oldVersion == null || p.oldVersion.isEmpty() ? "?" : p.oldVersion;
+                String to = p.newVersion == null || p.newVersion.isEmpty() ? "?" : p.newVersion;
+                Component line = p.newer() ? Component.translatable("slowzupdater.pack_line", p.name, from, to, p.changes)
+                        : Component.translatable("slowzupdater.pack_ok", p.name, from);
+                g.drawString(font, font.substrByWidth(line, w).getString(), left, py, p.newer() ? 0xFFFFB74D : 0xFF81C784, false);
+                py += 11;
+            }
+        }
         if (rows.isEmpty()) {
             var f = Game.check;
-            Component c = f != null && !f.isDone() ? Component.translatable("slowzupdater.checking") : Component.translatable("slowzupdater.empty");
+            var lr0 = Game.last;
+            Component c = f != null && !f.isDone() ? Component.translatable("slowzupdater.checking")
+                    : lr0 != null && lr0.unconfigured ? Component.translatable("slowzupdater.unconfigured.hint") : Component.translatable("slowzupdater.empty");
             g.drawCenteredString(font, c, width / 2, (listTop + listBottom) / 2 - 4, 0xFF9AA3B5);
         }
         int nameX = left + 20, verX = left + (int) (w * 0.40), srcX = left + w - 128;
@@ -366,7 +383,18 @@ public final class UpdaterScreen extends Screen {
             w = Math.min(width - 16, 560);
             left = (width - w) / 2;
             int bw = (w - 8) / 3;
-            toggle("slowzupdater.src.modrinth", c.modrinth, v -> c.modrinth = v, left, 30, bw);
+            String ds = c.defaultSource.isEmpty() ? "none" : c.defaultSource;
+            Button def = addRenderableWidget(Button.builder(Component.translatable("slowzupdater.src.default",
+                    Component.translatable("slowzupdater.src.kind." + ds)), b -> {
+                c.defaultSource = switch (c.defaultSource) {
+                    case "" -> "modrinth";
+                    case "modrinth" -> "curseforge";
+                    default -> "";
+                };
+                changed = true;
+                rebuildWidgets();
+            }).bounds(left, 30, bw, 20).build());
+            def.setTooltip(Tooltip.create(Component.translatable("slowzupdater.src.default.tip")));
             toggle("slowzupdater.src.ask", c.askOnLaunch, v -> c.askOnLaunch = v, left + bw + 4, 30, bw);
             toggle("slowzupdater.src.launch", c.checkOnLaunch, v -> c.checkOnLaunch = v, left + 2 * (bw + 4), 30, bw);
             EditBox keyBox = new EditBox(font, left + 150, 57, w - 150, 16, Component.translatable("slowzupdater.src.cf"));
@@ -396,14 +424,17 @@ public final class UpdaterScreen extends Screen {
             addRenderableWidget(Button.builder(Component.translatable("slowzupdater.src.add_pack"), b -> addPack()).bounds(left + w - 84, height - 54, 84, 20).build())
                     .setTooltip(Tooltip.create(Component.translatable("slowzupdater.src.add_pack.tip")));
             int bw2 = (w - 8) / 3;
+            addRenderableWidget(Button.builder(Component.translatable("slowzupdater.src.per_mod"), b -> {
+                save();
+                minecraft.setScreen(new ModSourcesScreen(this));
+            }).bounds(left, height - 30, bw2, 20).build()).setTooltip(Tooltip.create(Component.translatable("slowzupdater.src.per_mod.tip")));
             Button clear = addRenderableWidget(Button.builder(Component.translatable("slowzupdater.src.clear_ignored", c.ignored.size()), b -> {
                 c.ignored.clear();
                 changed = true;
                 rebuildWidgets();
-            }).bounds(left, height - 30, bw2, 20).build());
+            }).bounds(left + bw2 + 4, height - 30, bw2, 20).build());
             clear.active = !c.ignored.isEmpty();
-            addRenderableWidget(Button.builder(Component.translatable("slowzupdater.src.save"), b -> onClose()).bounds(left + bw2 + 4, height - 30, bw2, 20).build());
-            addRenderableWidget(Button.builder(CommonComponents.GUI_BACK, b -> onClose()).bounds(left + 2 * (bw2 + 4), height - 30, bw2, 20).build());
+            addRenderableWidget(Button.builder(Component.translatable("slowzupdater.src.save"), b -> onClose()).bounds(left + 2 * (bw2 + 4), height - 30, bw2, 20).build());
         }
 
         /** {kind, value, extra}: kind is "github" or "pack". */
@@ -442,7 +473,7 @@ public final class UpdaterScreen extends Screen {
 
         private void addPack() {
             String t = input.trim();
-            if (!t.startsWith("https://") && !t.startsWith("http://")) {
+            if (!t.startsWith("https://") && !t.startsWith("http://") && !t.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) {
                 msg = Component.translatable("slowzupdater.src.bad_pack").withStyle(ChatFormatting.RED);
                 return;
             }
@@ -475,13 +506,21 @@ public final class UpdaterScreen extends Screen {
             g.drawString(font, msg, left, height - 64, 0xFFFFFFFF, false);
         }
 
-        @Override
-        public void onClose() {
+        void save() {
             if (!key.equals(Game.cfg.curseforgeKey)) {
                 Game.cfg.curseforgeKey = key.trim();
                 changed = true;
             }
             Game.cfg.save(Game.dir());
+        }
+
+        void touched() {
+            changed = true;
+        }
+
+        @Override
+        public void onClose() {
+            save();
             if (changed) Game.check(false);
             minecraft.setScreen(parent);
         }

@@ -37,8 +37,9 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Finds updates. Order: modpacks (they own their files), GitHub releases, then every other mod by its hash on Modrinth
- * and, with an API key, CurseForge. A file claimed by one source is not looked up by the next.
+ * Finds updates, only where the player said: modpack links first (a pack owns its files), GitHub repositories, then
+ * each mod from the source chosen for it (Modrinth, CurseForge, a GitHub release or a direct link), or from the default
+ * source. Nothing is looked up until the player chose something.
  */
 public final class Checker {
     private Checker() {}
@@ -70,6 +71,25 @@ public final class Checker {
         public final List<String> errors = new ArrayList<>();
         public final Map<String, Map<String, String>> packIndex = new HashMap<>();
         public int scanned;
+        /** the player has not chosen anywhere to update from yet */
+        public boolean unconfigured;
+        /** one line per modpack: its link, name, installed and new version, and how many files change */
+        public final List<PackInfo> packs = new ArrayList<>();
+    }
+
+    public static final class PackInfo {
+        public String url, name, oldVersion, newVersion;
+        public int changes;
+
+        public boolean newer() {
+            return changes > 0 || (newVersion != null && !newVersion.isEmpty() && !newVersion.equals(oldVersion));
+        }
+    }
+
+    /** A mod in mods/ and where it can be updated from (for the sources screen and console). */
+    public static final class ModInfo {
+        public String key, file, name, version, source;
+        public boolean modrinth, curseforge;
     }
 
     private static final class Local {
@@ -93,6 +113,43 @@ public final class Checker {
         String version() {
             return meta != null && meta.version != null ? meta.version : fileName;
         }
+
+        /** What a chosen source is remembered by: the mod id, else the file name without its version. */
+        String key() {
+            return meta != null && meta.id != null && !meta.id.isBlank() ? meta.id : base(fileName);
+        }
+    }
+
+    /** The source chosen for a mod: its own, else the default ("" = none). */
+    static String sourceOf(Config cfg, String key, String fileName) {
+        String s = cfg.modSources.get(key);
+        if (s == null) s = cfg.modSources.get(base(fileName));
+        return s == null ? cfg.defaultSource : s;
+    }
+
+    private static List<Local> locals(Config cfg, Path game, List<LocalMod> mods, Result r) {
+        Map<String, LocalMod> meta = new HashMap<>();
+        if (mods != null) for (LocalMod m : mods) meta.put(m.file, m);
+        List<Local> locals = new ArrayList<>();
+        Path modsDir = game.resolve("mods");
+        if (Files.isDirectory(modsDir)) {
+            try (DirectoryStream<Path> ds = Files.newDirectoryStream(modsDir, "*.jar")) {
+                for (Path p : ds) {
+                    String fn = p.getFileName().toString();
+                    if (cfg.neverTouch.contains(fn) || !Files.isRegularFile(p)) continue;
+                    LocalMod m = meta.get("mods/" + fn);
+                    if (m == null) {
+                        Data.ModJar j = Data.ModJar.read(p);
+                        if (j != null) m = new LocalMod("mods/" + fn, j.name, j.version, j.id);
+                    }
+                    locals.add(new Local("mods/" + fn, p, m));
+                }
+            } catch (IOException e) {
+                r.errors.add("mods: " + e.getMessage());
+            }
+        }
+        locals.sort(Comparator.comparing(l -> l.fileName));
+        return locals;
     }
 
     private interface Task {
@@ -112,22 +169,13 @@ public final class Checker {
      */
     public static Result check(Config cfg, State st, Path game, String mc, List<LocalMod> mods, boolean fullPacks, Consumer<String> status) {
         Result r = new Result();
-        Map<String, LocalMod> meta = new HashMap<>();
-        if (mods != null) for (LocalMod m : mods) meta.put(m.file, m);
-        List<Local> locals = new ArrayList<>();
-        Path modsDir = game.resolve("mods");
-        if (Files.isDirectory(modsDir)) {
-            try (DirectoryStream<Path> ds = Files.newDirectoryStream(modsDir, "*.jar")) {
-                for (Path p : ds) {
-                    String fn = p.getFileName().toString();
-                    if (cfg.neverTouch.contains(fn) || !Files.isRegularFile(p)) continue;
-                    locals.add(new Local("mods/" + fn, p, meta.get("mods/" + fn)));
-                }
-            } catch (IOException e) {
-                r.errors.add("mods: " + e.getMessage());
-            }
+        List<Local> locals = locals(cfg, game, mods, r);
+        if (!cfg.configured()) {
+            r.unconfigured = true;
+            r.scanned = locals.size();
+            status.accept(L.t("st_unconfigured"));
+            return r;
         }
-        locals.sort(Comparator.comparing(l -> l.fileName));
         status.accept(L.t("st_hashing", locals.size()));
         Set<String> seen = new HashSet<>();
         for (Local l : locals) {
@@ -144,18 +192,52 @@ public final class Checker {
         for (String url : cfg.packs) {
             status.accept(L.t("st_pack", Net.host(url)));
             run(r, "modpack " + Net.host(url), () -> pack(cfg, st, game, mc, url, locals, claimed, fullPacks, r));
+            Map<String, String> idx = r.packIndex.get(url);
+            PackInfo pi = new PackInfo();
+            pi.url = url;
+            pi.oldVersion = st.packs.getOrDefault(url, Map.of()).get("#version");
+            pi.newVersion = idx == null ? null : idx.get("#version");
+            pi.name = idx == null || idx.get("#name") == null ? Net.host(url) : idx.get("#name");
+            for (Item it : r.items) if (url.equals(it.packUrl)) pi.changes++;
+            r.packs.add(pi);
         }
         for (Config.GitHub g : cfg.github) {
             status.accept(L.t("st_github", g.repo));
-            run(r, "GitHub " + g.repo, () -> github(g, locals, claimed, r));
+            run(r, "GitHub " + g.repo, () -> github(g, locals, claimed, r, null));
         }
-        if (cfg.modrinth) {
+        // every other mod from the source the player chose for it
+        List<Local> viaModrinth = new ArrayList<>(), viaCf = new ArrayList<>();
+        for (Local l : locals) {
+            if (claimed.contains(l.rel)) continue;
+            String src = sourceOf(cfg, l.key(), l.fileName);
+            if (src.equals("modrinth")) viaModrinth.add(l);
+            else if (src.equals("curseforge")) viaCf.add(l);
+            else if (src.startsWith("github:")) {
+                String repo = src.substring(7), pat = "";
+                int h = repo.indexOf('#');
+                if (h > 0) {
+                    pat = repo.substring(h + 1);
+                    repo = repo.substring(0, h);
+                }
+                Config.GitHub g = new Config.GitHub(repo, pat);
+                status.accept(L.t("st_github", repo));
+                run(r, "GitHub " + repo, () -> github(g, List.of(l), claimed, r, l));
+            } else if (src.startsWith("url:")) {
+                String url = src.substring(4);
+                status.accept(L.t("st_pack", Net.host(url)));
+                run(r, l.name() + " (" + Net.host(url) + ")", () -> urlMod(st, game, l, url, claimed, r));
+            }
+        }
+        if (!viaModrinth.isEmpty()) {
             status.accept(L.t("st_modrinth"));
-            run(r, "Modrinth", () -> modrinth(mc, locals, claimed, r));
+            run(r, "Modrinth", () -> modrinth(mc, viaModrinth, claimed, r));
         }
-        if (!cfg.curseforgeKey.isBlank()) {
-            status.accept(L.t("st_curseforge"));
-            run(r, "CurseForge", () -> curseforge(cfg.curseforgeKey.trim(), mc, locals, claimed, r));
+        if (!viaCf.isEmpty()) {
+            if (cfg.curseforgeKey.isBlank()) r.errors.add("CurseForge: " + L.t("err_cf_key"));
+            else {
+                status.accept(L.t("st_curseforge"));
+                run(r, "CurseForge", () -> curseforge(cfg.curseforgeKey.trim(), mc, viaCf, claimed, r));
+            }
         }
         r.items.removeIf(it -> cfg.ignored.contains(it.key()));
         // one change per file
@@ -385,24 +467,33 @@ public final class Checker {
     }
 
     // ------------------------------------------------------------------ GitHub releases
-    private static void github(Config.GitHub g, List<Local> locals, Set<String> claimed, Result r) throws IOException {
-        JsonObject rel = Net.get("https://api.github.com/repos/" + g.repo + "/releases/latest",
-                Map.of("Accept", "application/vnd.github+json")).getAsJsonObject();
+    private static void github(Config.GitHub g, List<Local> locals, Set<String> claimed, Result r, Local forced) throws IOException {
+        // the newest release that has a matching jar: one repository can hold the releases of several mods
         Pattern pat = g.pattern.isBlank() ? null : glob(g.pattern);
-        JsonObject asset = null;
-        for (JsonElement ae : rel.getAsJsonArray("assets")) {
-            JsonObject a = ae.getAsJsonObject();
-            String n = str(a, "name").toLowerCase(Locale.ROOT);
-            if (!n.endsWith(".jar") || n.contains("-sources") || n.contains("-dev")) continue;
-            if (pat == null || pat.matcher(str(a, "name")).matches()) {
-                asset = a;
+        if (pat == null && forced != null) pat = Pattern.compile(Pattern.quote(base(forced.fileName)) + "[-_+ ]v?\\d.*\\.jar", Pattern.CASE_INSENSITIVE);
+        JsonObject rel = null, asset = null;
+        for (JsonElement re : releases(g.repo)) {
+            JsonObject cand = re.getAsJsonObject();
+            if (cand.has("draft") && cand.get("draft").getAsBoolean()) continue;
+            for (JsonElement ae : cand.getAsJsonArray("assets")) {
+                JsonObject a = ae.getAsJsonObject();
+                String n = str(a, "name").toLowerCase(Locale.ROOT);
+                if (!n.endsWith(".jar") || n.contains("-sources") || n.contains("-dev")) continue;
+                if (pat == null || pat.matcher(str(a, "name")).matches()) {
+                    asset = a;
+                    break;
+                }
+            }
+            if (asset != null) {
+                rel = cand;
                 break;
             }
         }
         if (asset == null) return;
         String an = str(asset, "name"), b = base(an);
-        Local l = null;
+        Local l = forced;
         for (Local x : locals) {
+            if (l != null) break;
             if (claimed.contains(x.rel)) continue;
             if (pat != null ? pat.matcher(x.fileName).matches() : base(x.fileName).equals(b)) {
                 l = x;
@@ -410,6 +501,9 @@ public final class Checker {
             }
         }
         String tag = str(rel, "tag_name");
+        // "slowzhub-2.7.0" -> "2.7.0": a tag can carry the mod's name in front of the version
+        java.util.regex.Matcher tv = Pattern.compile("(\\d+(?:\\.\\d+)+.*)$").matcher(tag);
+        if (tv.find()) tag = tv.group(1);
         if (l != null) {
             claimed.add(l.rel);
             if (l.fileName.equals(an)) return;
@@ -433,6 +527,193 @@ public final class Checker {
         r.items.add(it);
     }
 
+    /** The newest releases of a repository, newest first. */
+    private static JsonArray releases(String repo) throws IOException {
+        return Net.get("https://api.github.com/repos/" + repo + "/releases?per_page=40", Map.of("Accept", "application/vnd.github+json")).getAsJsonArray();
+    }
+
+    // ------------------------------------------------------------------ a direct link to a jar
+
+    private static void urlMod(State st, Path game, Local l, String url, Set<String> claimed, Result r) throws IOException {
+        claimed.add(l.rel);
+        Path cache = game.resolve("slowzupdater").resolve("cache").resolve("url-" + Hashes.of(url.getBytes(StandardCharsets.UTF_8), "SHA-1").substring(0, 12) + ".jar");
+        Net.cached(url, cache, st.etags);
+        String sha1 = Hashes.of(cache, "SHA-1");
+        if (sha1.equalsIgnoreCase(l.sha1)) return;
+        Data.ModJar j = Data.ModJar.read(cache);
+        String name = url.substring(url.lastIndexOf('/') + 1);
+        int q = name.indexOf('?');
+        if (q >= 0) name = name.substring(0, q);
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".jar")) name = l.fileName;
+        Item it = new Item();
+        it.id = "url:" + url;
+        it.name = l.name();
+        it.oldVersion = l.version();
+        it.newVersion = j != null && j.version != null ? j.version : sha1.substring(0, 8);
+        it.oldFile = l.rel;
+        it.fileName = name;
+        it.dest = "mods/" + name;
+        it.url = url;
+        it.sha1 = sha1;
+        it.size = Files.size(cache);
+        it.source = Net.host(url);
+        it.page = url;
+        r.items.add(it);
+    }
+
+    // ------------------------------------------------------------------ sources screen
+
+    /** Every mod in mods/, its chosen source, and whether Modrinth / CurseForge (with a key) know that exact file. */
+    public static List<ModInfo> discover(Config cfg, State st, Path game, List<LocalMod> mods, Consumer<String> status) {
+        Result r = new Result();
+        List<Local> locals = locals(cfg, game, mods, r);
+        status.accept(L.t("st_hashing", locals.size()));
+        Map<String, Local> bySha = new LinkedHashMap<>();
+        Map<Long, Local> byFp = new LinkedHashMap<>();
+        for (Local l : locals) {
+            try {
+                hash(st, l);
+                bySha.putIfAbsent(l.sha1, l);
+                byFp.putIfAbsent(l.murmur, l);
+            } catch (IOException ignored) {
+            }
+        }
+        st.save(game);
+        Set<String> onMr = new HashSet<>();
+        Set<Long> onCf = new HashSet<>();
+        if (!bySha.isEmpty()) {
+            status.accept(L.t("st_modrinth"));
+            try {
+                JsonObject body = new JsonObject();
+                body.add("hashes", arr(bySha.keySet()));
+                body.addProperty("algorithm", "sha1");
+                onMr.addAll(Net.post("https://api.modrinth.com/v2/version_files", body, null).getAsJsonObject().keySet());
+            } catch (Exception ignored) {
+            }
+        }
+        if (!cfg.curseforgeKey.isBlank() && !byFp.isEmpty()) {
+            status.accept(L.t("st_curseforge"));
+            try {
+                JsonObject body = new JsonObject();
+                body.add("fingerprints", arr(byFp.keySet()));
+                JsonObject data = Net.post("https://api.curseforge.com/v1/fingerprints/432", body, cfHeaders(cfg.curseforgeKey.trim())).getAsJsonObject().getAsJsonObject("data");
+                for (JsonElement me : data.getAsJsonArray("exactMatches"))
+                    onCf.add(me.getAsJsonObject().getAsJsonObject("file").get("fileFingerprint").getAsLong());
+            } catch (Exception ignored) {
+            }
+        }
+        List<ModInfo> out = new ArrayList<>();
+        for (Local l : locals) {
+            ModInfo m = new ModInfo();
+            m.key = l.key();
+            m.file = l.fileName;
+            m.name = l.name();
+            m.version = l.version();
+            m.source = sourceOf(cfg, m.key, l.fileName);
+            if (m.source.isEmpty() || m.source.equals(cfg.defaultSource))
+                for (Config.GitHub g : cfg.github)
+                    if (!g.pattern.isBlank() && glob(g.pattern).matcher(l.fileName).matches()) m.source = "github:" + g.repo;
+            m.modrinth = l.sha1 != null && onMr.contains(l.sha1);
+            m.curseforge = onCf.contains(l.murmur);
+            out.add(m);
+        }
+        out.sort(Comparator.comparing(m -> m.name.toLowerCase(Locale.ROOT)));
+        status.accept("");
+        return out;
+    }
+
+    // ------------------------------------------------------------------ modpack links
+
+    private static final Pattern GH_REPO = Pattern.compile("^(?:https?://)?(?:www\\.)?github\\.com/([^/]+)/([^/#?]+?)(?:\\.git)?/?(?:releases/?(?:latest/?)?)?$");
+    private static final Pattern SHORT_REPO = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
+    private static final Pattern MR_PACK = Pattern.compile("^(?:https?://)?(?:www\\.)?modrinth\\.com/modpack/([^/#?]+)");
+    private static final Pattern CF_PACK = Pattern.compile("^(?:https?://)?(?:www\\.)?curseforge\\.com/minecraft/modpacks/([^/#?]+)");
+
+    /**
+     * Turns what the player pasted into a download: a GitHub repository (its latest release: .mrpack, else .zip), a
+     * Modrinth or CurseForge modpack page (its newest file for this Minecraft), or a direct link. {url, version}.
+     */
+    static String[] resolvePack(Config cfg, String mc, String link) throws IOException {
+        String u = link.trim();
+        java.util.regex.Matcher gh = GH_REPO.matcher(u);
+        if (gh.matches() || SHORT_REPO.matcher(u).matches()) {
+            String repo = gh.matches() ? gh.group(1) + "/" + gh.group(2) : u;
+            JsonObject rel = null, best = null;
+            for (JsonElement re : releases(repo)) {
+                JsonObject cand = re.getAsJsonObject();
+                if (cand.has("draft") && cand.get("draft").getAsBoolean()) continue;
+                JsonObject found = null;
+                for (JsonElement ae : cand.getAsJsonArray("assets")) {
+                    JsonObject a = ae.getAsJsonObject();
+                    String n = str(a, "name").toLowerCase(Locale.ROOT);
+                    if (n.endsWith(".mrpack")) {
+                        found = a;
+                        break;
+                    }
+                    if (found == null && (n.endsWith(".zip") || n.endsWith("manifest.json") || n.endsWith("modrinth.index.json"))) found = a;
+                }
+                if (found != null) {
+                    rel = cand;
+                    best = found;
+                    break;
+                }
+            }
+            if (best == null) throw new IOException(L.t("err_pack_none", repo));
+            return new String[]{str(best, "browser_download_url"), str(rel, "tag_name"), repo.substring(repo.indexOf('/') + 1)};
+        }
+        java.util.regex.Matcher mr = MR_PACK.matcher(u);
+        if (mr.find()) {
+            String q = "?loaders=" + URLEncoder.encode("[\"fabric\"]", StandardCharsets.UTF_8) + "&game_versions=" + URLEncoder.encode("[\"" + mc + "\"]", StandardCharsets.UTF_8);
+            JsonArray vs = Net.get("https://api.modrinth.com/v2/project/" + mr.group(1) + "/version" + q, null).getAsJsonArray();
+            if (vs.isEmpty()) throw new IOException(L.t("err_pack_none", mr.group(1)));
+            JsonObject v = vs.get(0).getAsJsonObject();
+            JsonObject file = null;
+            for (JsonElement fe : v.getAsJsonArray("files")) {
+                JsonObject f = fe.getAsJsonObject();
+                if (file == null || (f.has("primary") && f.get("primary").getAsBoolean())) file = f;
+            }
+            if (file == null) throw new IOException(L.t("err_pack_none", mr.group(1)));
+            return new String[]{str(file, "url"), str(v, "version_number"), null};
+        }
+        java.util.regex.Matcher cf = CF_PACK.matcher(u);
+        if (cf.find()) {
+            if (cfg.curseforgeKey.isBlank()) throw new IOException(L.t("err_cf_key"));
+            Map<String, String> h = cfHeaders(cfg.curseforgeKey.trim());
+            JsonArray found = Net.get("https://api.curseforge.com/v1/mods/search?gameId=432&classId=4471&slug=" + URLEncoder.encode(cf.group(1), StandardCharsets.UTF_8), h)
+                    .getAsJsonObject().getAsJsonArray("data");
+            if (found.isEmpty()) throw new IOException(L.t("err_pack_none", cf.group(1)));
+            long id = found.get(0).getAsJsonObject().get("id").getAsLong();
+            JsonArray files = Net.get("https://api.curseforge.com/v1/mods/" + id + "/files?gameVersion=" + URLEncoder.encode(mc, StandardCharsets.UTF_8) + "&modLoaderType=4", h)
+                    .getAsJsonObject().getAsJsonArray("data");
+            JsonObject best = null;
+            for (JsonElement fe : files) {
+                JsonObject f = fe.getAsJsonObject();
+                if (best == null || str(f, "fileDate").compareTo(str(best, "fileDate")) > 0) best = f;
+            }
+            if (best == null) throw new IOException(L.t("err_pack_none", cf.group(1)));
+            if (str(best, "downloadUrl").isEmpty()) throw new IOException(L.t("err_pack_manual", "https://www.curseforge.com/minecraft/modpacks/" + cf.group(1)));
+            return new String[]{str(best, "downloadUrl"), str(best, "displayName"), str(found.get(0).getAsJsonObject(), "name")};
+        }
+        return new String[]{u, "", null};
+    }
+
+    /** Folders taken from a plain zip of a game folder (a launcher instance), never saves, options or logs. */
+    private static final List<String> PLAIN_DIRS = List.of("mods/", "config/", "defaultconfigs/", "kubejs/", "resourcepacks/", "shaderpacks/",
+            "datapacks/", "global_packs/", "scripts/");
+
+    /** In a plain zip: "" if mods/ is at the top, "Name/" if it sits in one folder, null if there is no mods/ at all. */
+    private static String plainBase(ZipFile zf) {
+        Enumeration<? extends ZipEntry> en = zf.entries();
+        String found = null;
+        while (en.hasMoreElements()) {
+            String n = en.nextElement().getName();
+            if (n.startsWith("mods/")) return "";
+            int i = n.indexOf("/mods/");
+            if (found == null && i > 0 && n.indexOf('/') == i) found = n.substring(0, i + 1);
+        }
+        return found;
+    }
+
     // ------------------------------------------------------------------ modpacks
     private static final class PackCtx {
         String url, name, version;
@@ -447,7 +728,8 @@ public final class Checker {
     private static void pack(Config cfg, State st, Path game, String mc, String url, List<Local> locals, Set<String> claimed,
                              boolean full, Result r) throws IOException {
         Path cache = game.resolve("slowzupdater").resolve("cache").resolve("pack-" + Hashes.of(url.getBytes(StandardCharsets.UTF_8), "SHA-1").substring(0, 12));
-        Net.cached(url, cache, st.etags);
+        String[] res = resolvePack(cfg, mc, url);
+        Net.cached(res[0], cache, st.etags);
         byte[] head = new byte[2];
         try (InputStream in = Files.newInputStream(cache)) {
             if (in.read(head) < 2) throw new IOException(L.t("err_pack_empty"));
@@ -457,12 +739,22 @@ public final class Checker {
         try {
             JsonObject idx;
             String overridesDir;
+            boolean plain = false;
             if (zf != null) {
                 ZipEntry e = zf.getEntry("modrinth.index.json");
                 if (e == null) e = zf.getEntry("manifest.json");
-                if (e == null) throw new IOException(L.t("err_pack_format"));
-                try (InputStream in = zf.getInputStream(e)) {
-                    idx = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+                if (e == null) {
+                    // a plain zip of a game folder (like a launcher instance)
+                    String b = plainBase(zf);
+                    if (b == null) throw new IOException(L.t("err_pack_format"));
+                    plain = true;
+                    idx = new JsonObject();
+                    idx.addProperty("name", res[2] != null ? res[2] : b.isEmpty() ? Net.host(url) : b.substring(0, b.length() - 1));
+                    idx.addProperty("plainBase", b);
+                } else {
+                    try (InputStream in = zf.getInputStream(e)) {
+                        idx = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+                    }
                 }
             } else {
                 idx = JsonParser.parseString(Files.readString(cache, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -474,8 +766,11 @@ public final class Checker {
             c.locals = locals;
             c.claimed = claimed;
             c.r = r;
-            c.name = str(idx, "name").isEmpty() ? Net.host(url) : str(idx, "name");
-            if (idx.has("formatVersion") && idx.has("files") && idx.has("dependencies")) {
+            c.name = str(idx, "name").isEmpty() ? (res[2] != null ? res[2] : Net.host(url)) : str(idx, "name");
+            if (plain) {
+                c.version = res[1];
+                overridesDir = str(idx, "plainBase");
+            } else if (idx.has("formatVersion") && idx.has("files") && idx.has("dependencies")) {
                 c.version = str(idx, "versionId");
                 overridesDir = "overrides/";
                 for (JsonElement fe : idx.getAsJsonArray("files")) {
@@ -501,9 +796,13 @@ public final class Checker {
                     if (e.isDirectory()) continue;
                     String n = e.getName(), rel = null;
                     if (n.startsWith(overridesDir)) rel = n.substring(overridesDir.length());
-                    else if (n.startsWith(side + "-overrides/")) rel = n.substring(side.length() + "-overrides/".length());
+                    else if (!plain && n.startsWith(side + "-overrides/")) rel = n.substring(side.length() + "-overrides/".length());
                     rel = safe(rel);
                     if (rel == null) continue;
+                    if (plain) {
+                        String rr = rel;
+                        if (PLAIN_DIRS.stream().noneMatch(rr::startsWith)) continue;
+                    }
                     boolean exists = Files.exists(game.resolve(rel));
                     // configs only change on a full reinstall (or when the file is new): the player's settings stay
                     boolean content = rel.startsWith("mods/") || livePath(rel);
@@ -516,8 +815,10 @@ public final class Checker {
                 }
             }
             // files the previous version of this pack installed and the new one dropped
+            if (c.version == null || c.version.isEmpty()) c.version = res[1];
             Map<String, String> before = st.packs.getOrDefault(url, Map.of());
             for (String p : before.keySet()) {
+                if (p.startsWith("#")) continue;
                 if (c.index.containsKey(p) || claimed.contains(p) || !Files.exists(game.resolve(p))) continue;
                 Item it = new Item();
                 it.id = "pack:" + url + "#rm:" + p;
@@ -528,10 +829,13 @@ public final class Checker {
                 it.fileName = it.name;
                 it.remove = true;
                 it.pack = true;
+                it.packUrl = url;
                 it.source = c.name;
                 r.items.add(it);
                 claimed.add(p);
             }
+            if (c.version != null && !c.version.isEmpty()) c.index.put("#version", c.version);
+            c.index.put("#name", c.name);
             r.packIndex.put(url, c.index);
         } finally {
             if (zf != null) zf.close();
@@ -597,6 +901,7 @@ public final class Checker {
         it.size = size;
         it.source = c.name;
         it.pack = true;
+        it.packUrl = c.url;
         it.live = livePath(path);
         it.reinstall = same;
         if (it.manual()) it.manualUrl = manualPage;

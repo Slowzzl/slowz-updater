@@ -75,6 +75,10 @@ public final class PreLaunch implements PreLaunchEntrypoint {
         try (BufferedReader br = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
             line = br.readLine();
         }
+        if ("QUIT".equals(line)) {
+            Game.LOG.info("SlowzUpdater: the player chose not to open the game");
+            Runtime.getRuntime().halt(0);
+        }
         if ("UPDATE".equals(line)) {
             Game.LOG.info("SlowzUpdater: closing so the updates can be put in place; the game opens again by itself");
             Runtime.getRuntime().halt(0);

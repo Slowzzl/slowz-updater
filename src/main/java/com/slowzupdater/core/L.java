@@ -40,7 +40,10 @@ public final class L {
         k("err_pack_empty", "arquivo vazio", "empty file");
         k("err_pack_format", "não é um modpack do Modrinth (.mrpack / modrinth.index.json) nem do CurseForge (manifest.json)",
                 "not a Modrinth (.mrpack / modrinth.index.json) or CurseForge (manifest.json) modpack");
-        k("err_cf_key", "modpack do CurseForge precisa da chave da API do CurseForge (Fontes)", "a CurseForge modpack needs a CurseForge API key (Sources)");
+        k("err_cf_key", "o CurseForge precisa da chave da API do CurseForge (Fontes)", "CurseForge needs a CurseForge API key (Sources)");
+        k("err_pack_none", "nenhum arquivo de modpack encontrado em %s", "no modpack file found in %s");
+        k("err_pack_manual", "o autor não deixa programas baixarem esse modpack: baixe em %s", "the author does not let programs download this modpack: get it at %s");
+        k("st_unconfigured", "Escolha de onde atualizar (Fontes): nada é baixado sem você escolher.", "Choose where to update from (Sources): nothing is downloaded until you choose.");
         k("err_hash", "o arquivo baixado de %s não confere (hash diferente)", "the file downloaded for %s does not match (wrong hash)");
 
         k("title", "SlowzUpdater", "SlowzUpdater");
@@ -60,9 +63,12 @@ public final class L {
         k("reinstall", "Reinstalar o modpack inteiro", "Reinstall the whole modpack");
         k("reinstall_tip", "Baixa de novo todos os arquivos do modpack (e as configs dele), apagando os que ele não usa mais. Mods que você colocou por conta própria ficam.",
                 "Downloads every modpack file again (and its configs), deleting the ones it no longer uses. Mods you added yourself stay.");
-        k("skip", "Agora não", "Not now");
+        k("skip", "Abrir sem instalar", "Launch without installing");
         k("skip_tip", "Abre o jogo sem atualizar. Dá para atualizar depois pelo botão no menu principal.", "Opens the game without updating. You can update later from the main menu button.");
-        k("update", "Atualizar e abrir o jogo", "Update and open the game");
+        k("update", "Atualizar e abrir", "Update and launch");
+        k("dont_launch", "Não abrir", "Don't launch");
+        k("dont_launch_tip", "Fecha sem atualizar e sem abrir o jogo.", "Closes without updating and without opening the game.");
+        k("pack_line", "Modpack %s: %s → %s (%d arquivos)", "Modpack %s: %s → %s (%d files)");
         k("dont_ask", "Não mostrar esta janela ao abrir (atualizo pelo menu do jogo)", "Do not show this window on launch (I update from the game menu)");
         k("open_page", "Abrir página", "Open page");
         k("manual", "baixar no site", "download on the site");
@@ -98,19 +104,59 @@ public final class L {
         k("err_no_packs", "Nenhum modpack nas fontes (config/slowzupdater.json, \"packs\").", "No modpack in the sources (config/slowzupdater.json, \"packs\").");
         k("c_help", """
                 Comandos:
-                  tudo            atualiza tudo que está marcado com *
-                  1 3 5-8         atualiza só esses números
-                  ignorar 4 6     esconde essas versões (não aparecem mais)
-                  reinstalar      lista o modpack inteiro de novo (arquivos e configs)
-                  lista           mostra a lista de novo
-                  pular           abre o servidor sem atualizar (Enter vazio também)""", """
+                  tudo              atualiza tudo que está marcado com * e abre o servidor
+                  1 3 5-8           atualiza só esses números
+                  modpack           atualiza só o modpack
+                  pular             abre o servidor sem instalar (Enter vazio também)
+                  parar             não abre o servidor
+                  ignorar 4 6       esconde essas versões (não aparecem mais)
+                  reinstalar        lista o modpack inteiro de novo (arquivos e configs)
+                  lista             mostra a lista de novo
+                Fontes (de onde atualizar, nada é baixado sem você escolher):
+                  modpack <link>    adiciona um modpack: GitHub (dono/repo), página do Modrinth ou CurseForge, ou link de .mrpack/.zip/manifest
+                  modpacks          lista os modpacks; remover modpack 2 tira um
+                  fontes            lista os mods e de onde cada um atualiza
+                  fonte 3 modrinth  escolhe a fonte de um mod (modrinth, curseforge, github:dono/repo, url:link, nenhuma); 2-5 vale para vários
+                  fonte todos cf    fonte padrão dos mods sem fonte própria (modrinth, curseforge ou nenhuma)
+                  chave <chave>     chave da API do CurseForge (console.curseforge.com)
+                  conferir          procura de novo""", """
                 Commands:
-                  all             updates everything marked with *
-                  1 3 5-8         updates only those numbers
-                  ignore 4 6      hides those versions (they will not show again)
-                  reinstall       lists the whole modpack again (files and configs)
-                  list            shows the list again
-                  skip            starts the server without updating (empty Enter too)""");
+                  all               updates everything marked with * and starts the server
+                  1 3 5-8           updates only those numbers
+                  modpack           updates only the modpack
+                  skip              starts the server without installing (empty Enter too)
+                  stop              does not start the server
+                  ignore 4 6        hides those versions (they will not show again)
+                  reinstall         lists the whole modpack again (files and configs)
+                  list              shows the list again
+                Sources (where to update from; nothing is downloaded until you choose):
+                  modpack <link>    adds a modpack: GitHub (owner/repo), a Modrinth or CurseForge page, or a .mrpack/.zip/manifest link
+                  modpacks          lists the modpacks; remove modpack 2 takes one out
+                  sources           lists the mods and where each one updates from
+                  source 3 modrinth picks a mod's source (modrinth, curseforge, github:owner/repo, url:link, none); 2-5 for several
+                  source all cf     default source for mods without their own (modrinth, curseforge or none)
+                  key <key>         CurseForge API key (console.curseforge.com)
+                  check             looks again""");
+        k("c_setup", "Nenhuma fonte escolhida ainda: nada foi procurado. Use modpack <link>, fontes / fonte, e depois conferir.",
+                "No source chosen yet: nothing was looked up. Use modpack <link>, sources / source, then check.");
+        k("c_stopped", "Parado: o servidor não vai abrir.", "Stopped: the server will not start.");
+        k("c_no_pack", "Nenhum modpack nas fontes. Adicione com: modpack <link>", "No modpack in the sources. Add one with: modpack <link>");
+        k("c_pack_same", "O modpack já está na versão mais nova.", "The modpack is already on its newest version.");
+        k("c_pack_added", "Modpack adicionado: %s (digite conferir)", "Modpack added: %s (type check)");
+        k("c_pack_removed", "Modpack removido: %s", "Modpack removed: %s");
+        k("c_key_set", "Chave do CurseForge salva.", "CurseForge key saved.");
+        k("c_key_cleared", "Chave do CurseForge apagada.", "CurseForge key cleared.");
+        k("c_discover", "Conferindo onde cada mod existe...", "Checking where each mod exists...");
+        k("c_pack_line", "Modpack %s: %s -> %s (%d arquivos mudam). Digite modpack para atualizar só ele.", "Modpack %s: %s -> %s (%d files change). Type modpack to update only it.");
+        k("c_pack_ok", "Modpack %s: %s, já é a versão mais nova.", "Modpack %s: %s, already the newest version.");
+        k("c_src", "fonte", "source");
+        k("c_src_none", "nenhuma", "none");
+        k("c_found_on", "existe em:", "found on:");
+        k("c_src_help", "Use: fonte <número|2-5|todos> <modrinth|curseforge|github:dono/repo|url:link|nenhuma>", "Use: source <number|2-5|all> <modrinth|curseforge|github:owner/repo|url:link|none>");
+        k("c_src_all_only", "Para todos só dá modrinth, curseforge ou nenhuma.", "For all, only modrinth, curseforge or none.");
+        k("c_src_all", "Fonte padrão dos mods: %s (digite conferir)", "Default mod source: %s (type check)");
+        k("c_src_list_first", "Digite fontes primeiro para ver os números.", "Type sources first to see the numbers.");
+        k("c_src_set", "%s: fonte %s", "%s: source %s");
         k("c_wait", "Digite um comando e aperte Enter (sem resposta em %d s: %s).", "Type a command and press Enter (no answer in %d s: %s).");
         k("c_def_skip", "abre sem atualizar", "starts without updating");
         k("c_def_all", "atualiza tudo e abre", "updates everything and starts");

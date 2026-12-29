@@ -107,6 +107,11 @@ public final class Game {
         return f;
     }
 
+    /** Every mod and where it can update from, for the per-mod sources screen. */
+    static CompletableFuture<List<Checker.ModInfo>> discover() {
+        return CompletableFuture.supplyAsync(() -> Checker.discover(cfg, st, dir(), mods(), s -> status = s), POOL);
+    }
+
     /** The command that opened this game, to open it again after updating (works without the launcher). */
     static List<String> relaunchCommand() {
         List<String> cmd = new ArrayList<>();

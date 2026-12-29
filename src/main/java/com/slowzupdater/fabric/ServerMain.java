@@ -136,7 +136,7 @@ public final class ServerMain implements ModInitializer {
                     if (cfg.serveFiles) FILES.put(mod.sha1, p);
                 }
             }
-            if (cfg.modrinth) {
+            if (cfg.modrinthLinksForPlayers) {
                 List<String> hashes = new ArrayList<>();
                 for (Sync.Mod mod : m.mods) hashes.add(mod.sha1);
                 try {

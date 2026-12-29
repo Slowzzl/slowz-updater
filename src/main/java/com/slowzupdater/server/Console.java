@@ -71,6 +71,8 @@ public final class Console {
                 say(L.t("c_apply", chosen.size()));
                 report(Applier.apply(plan(game, chosen), 5, Console::say), chosen.size());
             }
+        } catch (Stop stop) {
+            System.exit(0);
         } catch (Exception e) {
             say(L.t("c_fail", e.getMessage()));
         }
@@ -87,7 +89,13 @@ public final class Console {
     public static void inMods(Path game, String mc) {
         Config cfg = setup(game);
         try {
-            List<Item> chosen = interact(cfg, game, mc);
+            List<Item> chosen;
+            try {
+                chosen = interact(cfg, game, mc);
+            } catch (Stop stop) {
+                System.exit(0);
+                return;
+            }
             if (chosen.isEmpty()) return;
             for (Item it : chosen) {
                 try {
@@ -135,23 +143,28 @@ public final class Console {
     private static java.util.Map<String, java.util.Map<String, String>> lastIndex = new java.util.HashMap<>();
 
     // ------------------------------------------------------------------ the conversation
+
+    /** The player typed "parar": the server must not start at all. */
+    static final class Stop extends RuntimeException {
+        Stop() {
+            super("stop", null, false, false);
+        }
+    }
+
+    private static List<Checker.ModInfo> modList = List.of();
+
     static List<Item> interact(Config cfg, Path game, String mc) throws IOException {
         say(L.t("c_head", Version.V));
         State st = State.load(game);
         Checker.Result r = Checker.check(cfg, st, game, mc, ModJar.scan(game), false, s -> {});
-        for (String e : r.errors) say(L.t("c_fail", e));
-        if (r.items.isEmpty()) {
-            say(L.t("c_none", r.scanned));
-            return List.of();
-        }
-        List<Item> items = new ArrayList<>(r.items);
-        lastIndex = r.packIndex;
+        List<Item> items = show(r);
         boolean first = true;
-        print(items, r.scanned);
+        if (r.unconfigured) say(L.t("c_setup"));
+        else if (items.isEmpty()) return List.of();
         say(L.t("c_help"));
         while (true) {
             int wait = first ? cfg.serverWaitSeconds : 600;
-            boolean all = cfg.serverDefault.equalsIgnoreCase("all");
+            boolean all = cfg.serverDefault.equalsIgnoreCase("all") && !items.isEmpty();
             say(L.t("c_wait", wait, L.t(all ? "c_def_all" : "c_def_skip")));
             String line = readLine(wait);
             if (line == null) {
@@ -159,17 +172,61 @@ public final class Console {
                 return all ? defaults(items) : List.of();
             }
             first = false;
-            String l = line.trim().toLowerCase(Locale.ROOT);
-            String cmd = l.split("\\s+")[0];
+            String raw = line.trim(), l = raw.toLowerCase(Locale.ROOT);
+            String cmd = l.split("\\s+")[0], rest = raw.length() > cmd.length() ? raw.substring(cmd.length()).trim() : "";
             switch (cmd) {
                 case "", "pular", "skip", "n", "nao", "não", "no" -> {
                     return List.of();
+                }
+                case "parar", "stop", "sair", "quit" -> {
+                    say(L.t("c_stopped"));
+                    throw new Stop();
                 }
                 case "tudo", "todos", "all", "s", "sim", "y", "yes" -> {
                     return defaults(items);
                 }
                 case "lista", "list", "l" -> print(items, r.scanned);
                 case "ajuda", "help", "?" -> say(L.t("c_help"));
+                case "conferir", "check", "procurar" -> {
+                    r = Checker.check(cfg, st, game, mc, ModJar.scan(game), false, s -> {});
+                    items = show(r);
+                    if (r.unconfigured) say(L.t("c_setup"));
+                }
+                case "modpack" -> {
+                    if (rest.isEmpty()) {
+                        List<Item> pk = new ArrayList<>();
+                        for (Item it : items) if (it.pack && !it.manual()) pk.add(it);
+                        if (pk.isEmpty()) say(L.t(cfg.packs.isEmpty() ? "c_no_pack" : "c_pack_same"));
+                        else return pk;
+                    } else {
+                        if (!cfg.packs.contains(rest)) cfg.packs.add(rest);
+                        cfg.save(game);
+                        say(L.t("c_pack_added", rest));
+                    }
+                }
+                case "modpacks" -> {
+                    for (int i = 0; i < cfg.packs.size(); i++) say((i + 1) + ") " + cfg.packs.get(i));
+                    if (cfg.packs.isEmpty()) say(L.t("c_no_pack"));
+                }
+                case "remover", "remove" -> {
+                    // remover modpack N
+                    Matcher m = Pattern.compile("(\\d+)").matcher(rest);
+                    if (m.find() && Integer.parseInt(m.group(1)) >= 1 && Integer.parseInt(m.group(1)) <= cfg.packs.size()) {
+                        say(L.t("c_pack_removed", cfg.packs.remove(Integer.parseInt(m.group(1)) - 1)));
+                        cfg.save(game);
+                    } else say(L.t("c_unknown", raw));
+                }
+                case "chave", "key" -> {
+                    cfg.curseforgeKey = rest;
+                    cfg.save(game);
+                    say(L.t(rest.isEmpty() ? "c_key_cleared" : "c_key_set"));
+                }
+                case "fontes", "sources" -> {
+                    say(L.t("c_discover"));
+                    modList = Checker.discover(cfg, st, game, ModJar.scan(game), s -> {});
+                    printMods(cfg);
+                }
+                case "fonte", "source" -> setSource(cfg, game, rest);
                 case "ignorar", "ignore" -> {
                     List<Item> picked = numbers(l.substring(cmd.length()), items);
                     for (Item it : picked) {
@@ -178,12 +235,11 @@ public final class Console {
                     }
                     items.removeAll(picked);
                     cfg.save(game);
-                    if (items.isEmpty()) return List.of();
                     print(items, r.scanned);
                 }
                 case "reinstalar", "reinstall" -> {
                     if (cfg.packs.isEmpty()) {
-                        say(L.t("err_no_packs"));
+                        say(L.t("c_no_pack"));
                         continue;
                     }
                     say(L.t("loading_full"));
@@ -197,10 +253,97 @@ public final class Console {
                 default -> {
                     List<Item> picked = numbers(l, items);
                     if (!picked.isEmpty()) return picked;
-                    if (!l.matches("[0-9 ,\\-]+")) say(L.t("c_unknown", line.trim()));
+                    if (!l.matches("[0-9 ,\\-]+")) say(L.t("c_unknown", raw));
                 }
             }
         }
+    }
+
+    /** Prints a check: errors, the modpacks with their versions, and the numbered list. */
+    private static List<Item> show(Checker.Result r) {
+        for (String e : r.errors) say(L.t("c_fail", e));
+        lastIndex = r.packIndex;
+        for (Checker.PackInfo p : r.packs) {
+            String from = p.oldVersion == null || p.oldVersion.isEmpty() ? "?" : p.oldVersion;
+            String to = p.newVersion == null || p.newVersion.isEmpty() ? "?" : p.newVersion;
+            say(p.newer() ? L.t("c_pack_line", p.name, from, to, p.changes) : L.t("c_pack_ok", p.name, from));
+        }
+        List<Item> items = new ArrayList<>(r.items);
+        if (r.unconfigured) return items;
+        if (items.isEmpty()) say(L.t("c_none", r.scanned));
+        else print(items, r.scanned);
+        return items;
+    }
+
+    private static void printMods(Config cfg) {
+        int w = String.valueOf(modList.size()).length();
+        for (int i = 0; i < modList.size(); i++) {
+            Checker.ModInfo m = modList.get(i);
+            String src = m.source.isEmpty() ? L.t("c_src_none") : m.source;
+            String has = (m.modrinth ? " Modrinth" : "") + (m.curseforge ? " CurseForge" : "");
+            say(String.format("%" + w + "d) %-34s %-18s %s: %s%s", i + 1, cut(m.name, 34), cut(m.version, 18), L.t("c_src"), src,
+                    has.isEmpty() ? "" : "   (" + L.t("c_found_on") + has + ")"));
+        }
+        say(L.t("c_src_help"));
+    }
+
+    /** "fonte 3 modrinth", "fonte 2-5 curseforge", "fonte 7 github:dono/repo", "fonte 9 url:https://...", "fonte todos modrinth", "fonte 4 nenhuma" */
+    private static void setSource(Config cfg, Path game, String rest) {
+        String[] parts = rest.split("\\s+", 2);
+        if (parts.length < 2) {
+            say(L.t("c_src_help"));
+            return;
+        }
+        String target = parts[0].toLowerCase(Locale.ROOT), src = parts[1].trim();
+        String low = src.toLowerCase(Locale.ROOT);
+        if (low.equals("nenhuma") || low.equals("none") || low.equals("off") || low.equals("desligar")) src = "off";
+        else if (low.equals("modrinth") || low.equals("mr")) src = "modrinth";
+        else if (low.equals("curseforge") || low.equals("cf")) src = "curseforge";
+        else if (low.matches("(https?://)?(www\\.)?github\\.com/.*") || src.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\\s+\\S+)?")) {
+            String[] rp = src.replaceFirst("^(?i)(https?://)?(www\\.)?github\\.com/", "").split("\\s+", 2);
+            String[] seg = rp[0].split("/");
+            if (seg.length < 2) {
+                say(L.t("c_src_help"));
+                return;
+            }
+            src = "github:" + seg[0] + "/" + seg[1].replaceAll("\\.git$", "") + (rp.length > 1 ? "#" + rp[1].trim() : "");
+        }
+        else if (low.startsWith("http://") || low.startsWith("https://")) src = "url:" + src;
+        else if (!low.startsWith("github:") && !low.startsWith("url:")) {
+            say(L.t("c_src_help"));
+            return;
+        }
+        if (target.equals("todos") || target.equals("all")) {
+            if (!src.equals("modrinth") && !src.equals("curseforge") && !src.equals("off")) {
+                say(L.t("c_src_all_only"));
+                return;
+            }
+            cfg.defaultSource = src.equals("off") ? "" : src;
+            cfg.save(game);
+            say(L.t("c_src_all", cfg.defaultSource.isEmpty() ? L.t("c_src_none") : cfg.defaultSource));
+            return;
+        }
+        if (modList.isEmpty()) {
+            say(L.t("c_src_list_first"));
+            return;
+        }
+        Matcher m = Pattern.compile("(\\d+)(?:-(\\d+))?").matcher(target);
+        if (!m.matches()) {
+            say(L.t("c_src_help"));
+            return;
+        }
+        int a = Integer.parseInt(m.group(1)), b = m.group(2) == null ? a : Integer.parseInt(m.group(2));
+        for (int i = Math.min(a, b); i <= Math.max(a, b); i++) {
+            if (i < 1 || i > modList.size()) {
+                say(L.t("c_bad_num", i));
+                continue;
+            }
+            Checker.ModInfo mi = modList.get(i - 1);
+            cfg.modSources.put(mi.key, src);
+            mi.source = src;
+            say(L.t("c_src_set", mi.name, src));
+        }
+        cfg.save(game);
     }
 
     private static List<Item> defaults(List<Item> items) {

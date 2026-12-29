@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -236,6 +237,8 @@ public final class Data {
         public boolean remove;
         /** part of a modpack */
         public boolean pack;
+        /** the modpack link it belongs to */
+        public String packUrl;
         /** same file downloaded again (reinstalling the whole modpack) */
         public boolean reinstall;
         public boolean selected = true;
@@ -314,8 +317,18 @@ public final class Data {
         public boolean askOnLaunch = true;
         /** look for updates in the background while playing (main menu panel) */
         public boolean checkInGame = true;
-        /** recognise every mod by its hash on Modrinth */
-        public boolean modrinth = true;
+        /**
+         * Where mods update from when the player gave a mod no source of its own: "" (nowhere: nothing is pulled
+         * until the player chooses), "modrinth" or "curseforge".
+         */
+        public String defaultSource = "";
+        /**
+         * Source the player chose for each mod (key: mod id, or the file name without its version): "modrinth",
+         * "curseforge", "github:owner/repo" (optionally "#asset-*.jar"), "url:https://..." (a direct jar link) or "off".
+         */
+        public Map<String, String> modSources = new LinkedHashMap<>();
+        /** server: give players Modrinth download links for the mods that are there (saves the server's upload) */
+        public boolean modrinthLinksForPlayers = true;
         /** optional CurseForge API key (console.curseforge.com), to recognise mods from CurseForge too */
         public String curseforgeKey = "";
         /** how long the check before the game opens may take; after that the game opens and the check goes on in the menu */
@@ -358,6 +371,14 @@ public final class Data {
             }
         }
 
+        /** True once the player chose at least one place to update from (the updater's own release does not count). */
+        public boolean configured() {
+            if (!packs.isEmpty() || !defaultSource.isBlank()) return true;
+            for (String v : modSources.values()) if (!v.equals("off")) return true;
+            for (GitHub g : github) if (!g.repo.equalsIgnoreCase("Slowzzl/slowz-updater")) return true;
+            return false;
+        }
+
         public static Path file(Path game) {
             return game.resolve("config").resolve("slowzupdater.json");
         }
@@ -377,6 +398,9 @@ public final class Data {
                 c.github.add(new GitHub("Slowzzl/slowz-updater", "slowzupdater-*.jar"));
             }
             if (c.github == null) c.github = new ArrayList<>();
+            if (c.modSources == null) c.modSources = new LinkedHashMap<>();
+            if (c.defaultSource == null) c.defaultSource = "";
+            c.modSources.values().removeIf(v -> v == null || v.isBlank());
             if (c.packs == null) c.packs = new ArrayList<>();
             if (c.ignored == null) c.ignored = new ArrayList<>();
             if (c.neverTouch == null) c.neverTouch = new ArrayList<>();
