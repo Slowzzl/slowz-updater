@@ -61,11 +61,15 @@ public final class PreLaunch implements PreLaunchEntrypoint {
             Game.LOG.info("SlowzUpdater: still checking, the result will be in the main menu");
             return;
         }
-        if (!Game.cfg.askOnLaunch || r.items.isEmpty()) return;
-        // the window opens again only when something it has not shown yet turns up
-        boolean fresh = false;
-        for (Item i : r.items) if (!Game.st.prompted.contains(i.key())) fresh = true;
-        if (!fresh) return;
+        if (!Game.cfg.askOnLaunch) return;
+        // with no source chosen yet the window opens anyway: it is where sources are added
+        if (!r.unconfigured) {
+            if (r.items.isEmpty()) return;
+            // the window opens again only when something it has not shown yet turns up
+            boolean fresh = false;
+            for (Item i : r.items) if (!Game.st.prompted.contains(i.key())) fresh = true;
+            if (!fresh) return;
+        }
         for (Item i : r.items) Game.st.prompted.add(i.key());
         Game.st.save(game);
         List<Item> copies = new ArrayList<>();
@@ -75,6 +79,9 @@ public final class PreLaunch implements PreLaunchEntrypoint {
         try (BufferedReader br = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
             line = br.readLine();
         }
+        // the window may have changed the sources: take them, and look again in the background
+        Game.cfg = com.slowzupdater.core.Data.Config.load(game);
+        if (!"UPDATE".equals(line) && !"QUIT".equals(line)) Game.check(false);
         if ("QUIT".equals(line)) {
             Game.LOG.info("SlowzUpdater: the player chose not to open the game");
             Runtime.getRuntime().halt(0);

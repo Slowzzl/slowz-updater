@@ -66,6 +66,35 @@ public final class L {
         k("skip", "Abrir sem instalar", "Launch without installing");
         k("skip_tip", "Abre o jogo sem atualizar. Dá para atualizar depois pelo botão no menu principal.", "Opens the game without updating. You can update later from the main menu button.");
         k("update", "Atualizar e abrir", "Update and launch");
+        k("w_sources", "De onde atualizar", "Where to update from");
+        k("w_link", "Link:", "Link:");
+        k("w_link_tip", "<html>Modpack: GitHub (dono/repo), página do Modrinth ou CurseForge, ou link de .mrpack / .zip / manifest.json</html>",
+                "<html>Modpack: GitHub (owner/repo), a Modrinth or CurseForge page, or a .mrpack / .zip / manifest.json link</html>");
+        k("w_add_pack", "+ Modpack", "+ Modpack");
+        k("w_add_github", "+ GitHub", "+ GitHub");
+        k("w_add_github_tip", "Repositório do GitHub com jars de mods: dono/repo [arquivo-*.jar]", "GitHub repository with mod jars: owner/repo [file-*.jar]");
+        k("w_default", "Fonte padrão dos mods:", "Default mod source:");
+        k("w_default_tip", "Para os mods sem fonte própria. Nenhuma = esses mods não são procurados.", "For mods without their own source. None = those mods are not looked up.");
+        k("w_none", "Nenhuma", "None");
+        k("w_cf_key", "Chave do CurseForge:", "CurseForge key:");
+        k("w_cf_key_tip", "Opcional, de console.curseforge.com", "Optional, from console.curseforge.com");
+        k("w_per_mod", "Fonte de cada mod...", "Each mod's source...");
+        k("w_per_mod_tip", "Escolha mod por mod: Modrinth, CurseForge, GitHub, link ou desligado", "Pick mod by mod: Modrinth, CurseForge, GitHub, link or off");
+        k("w_per_mod_help", "Clique na coluna Fonte para escolher. Para GitHub digite github:dono/repo (ou só dono/repo); para um link, url:https://... A coluna Existe em mostra onde esse arquivo foi encontrado.",
+                "Click the Source column to pick. For GitHub type github:owner/repo (or just owner/repo); for a link, url:https://... The Found on column shows where that file was found.");
+        k("w_find", "Procurar", "Look up");
+        k("w_own", "%d mods com fonte própria", "%d mods with their own source");
+        k("w_no_sources", "Nenhuma fonte ainda: cole o link do modpack acima, ou escolha uma fonte para os mods.", "No source yet: paste the modpack link above, or pick a source for the mods.");
+        k("w_bad", "Use dono/repo do GitHub ou um link https://", "Use a GitHub owner/repo or an https:// link");
+        k("w_checking", "Conferindo onde cada mod existe...", "Checking where each mod exists...");
+        k("w_follow", "padrão", "default");
+        k("w_off", "desligado", "off");
+        k("w_found_on", "Existe em", "Found on");
+        k("w_source", "Fonte", "Source");
+        k("w_all_mr", "Modrinth onde existe", "Modrinth where found");
+        k("w_all_cf", "CurseForge onde existe", "CurseForge where found");
+        k("w_up_to_date", "<html><b>Tudo atualizado.</b> Dá para adicionar ou trocar fontes abaixo.</html>", "<html><b>Everything is up to date.</b> You can add or change sources below.</html>");
+        k("w_unconfigured", "<html><b>Escolha de onde atualizar.</b> Nada é baixado sem você escolher.</html>", "<html><b>Choose where to update from.</b> Nothing is downloaded until you choose.</html>");
         k("dont_launch", "Não abrir", "Don't launch");
         k("dont_launch_tip", "Fecha sem atualizar e sem abrir o jogo.", "Closes without updating and without opening the game.");
         k("pack_line", "Modpack %s: %s → %s (%d arquivos)", "Modpack %s: %s → %s (%d files)");

@@ -10,6 +10,10 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JTextField;
+import javax.swing.DefaultCellEditor;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -383,7 +387,14 @@ public final class Helper {
             root.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
             header = new JLabel();
             header.setFont(header.getFont().deriveFont(14f));
-            root.add(header, BorderLayout.NORTH);
+            JPanel north = new JPanel();
+            north.setLayout(new BoxLayout(north, BoxLayout.Y_AXIS));
+            JPanel hr = new JPanel(new BorderLayout());
+            hr.add(header, BorderLayout.WEST);
+            north.add(hr);
+            north.add(Box.createVerticalStrut(8));
+            north.add(sourcesBar());
+            root.add(north, BorderLayout.NORTH);
 
             model = new Model();
             table = new JTable(model);
@@ -480,9 +491,229 @@ public final class Helper {
             frame.setAlwaysOnTop(false);
         }
 
+        JTextField link, key;
+        JComboBox<String> def;
+        JButton find;
+        JLabel srcInfo;
+
+        /** Where to update from, right in this window: modpack / GitHub link, default source, CurseForge key, each mod. */
+        JPanel sourcesBar() {
+            JPanel box = new JPanel();
+            box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+            box.setBorder(BorderFactory.createTitledBorder(L.t("w_sources")));
+            JPanel a = new JPanel(new BorderLayout(6, 0));
+            link = new JTextField();
+            link.setToolTipText(L.t("w_link_tip"));
+            a.add(new JLabel(L.t("w_link")), BorderLayout.WEST);
+            a.add(link, BorderLayout.CENTER);
+            JPanel ab = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+            JButton addPack = new JButton(L.t("w_add_pack"));
+            addPack.setToolTipText(L.t("w_link_tip"));
+            addPack.addActionListener(e -> addSource(true));
+            JButton addGh = new JButton(L.t("w_add_github"));
+            addGh.setToolTipText(L.t("w_add_github_tip"));
+            addGh.addActionListener(e -> addSource(false));
+            ab.add(addPack);
+            ab.add(addGh);
+            a.add(ab, BorderLayout.EAST);
+            box.add(a);
+            box.add(Box.createVerticalStrut(4));
+            JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            b.add(new JLabel(L.t("w_default")));
+            def = new JComboBox<>(new String[]{L.t("w_none"), "Modrinth", "CurseForge"});
+            def.setSelectedIndex(cfg.defaultSource.equals("modrinth") ? 1 : cfg.defaultSource.equals("curseforge") ? 2 : 0);
+            def.setToolTipText(L.t("w_default_tip"));
+            def.addActionListener(e -> {
+                cfg.defaultSource = switch (def.getSelectedIndex()) {
+                    case 1 -> "modrinth";
+                    case 2 -> "curseforge";
+                    default -> "";
+                };
+                cfg.save(game);
+            });
+            b.add(def);
+            b.add(new JLabel("   " + L.t("w_cf_key")));
+            key = new JTextField(cfg.curseforgeKey, 16);
+            key.setToolTipText(L.t("w_cf_key_tip"));
+            b.add(key);
+            JButton per = new JButton(L.t("w_per_mod"));
+            per.setToolTipText(L.t("w_per_mod_tip"));
+            per.addActionListener(e -> perMod());
+            b.add(per);
+            find = new JButton(L.t("w_find"));
+            find.setFont(find.getFont().deriveFont(Font.BOLD));
+            find.addActionListener(e -> recheck());
+            b.add(find);
+            box.add(b);
+            srcInfo = new JLabel();
+            srcInfo.setForeground(new Color(144, 164, 174));
+            JPanel c = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            c.add(srcInfo);
+            box.add(c);
+            showSources();
+            return box;
+        }
+
+        void showSources() {
+            List<String> parts = new ArrayList<>();
+            for (String p : cfg.packs) parts.add("Modpack: " + p);
+            for (Config.GitHub g : cfg.github) if (!g.repo.equalsIgnoreCase("Slowzzl/slowz-updater")) parts.add("GitHub: " + g.repo);
+            long own = cfg.modSources.values().stream().filter(v -> !v.equals("off")).count();
+            if (own > 0) parts.add(L.t("w_own", own));
+            srcInfo.setText(parts.isEmpty() ? L.t("w_no_sources") : String.join("   ·   ", parts));
+        }
+
+        void addSource(boolean pack) {
+            String t = link.getText().trim();
+            if (t.isEmpty()) return;
+            if (pack) {
+                if (!t.startsWith("http://") && !t.startsWith("https://") && !t.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) {
+                    srcInfo.setText(L.t("w_bad"));
+                    return;
+                }
+                if (!cfg.packs.contains(t)) cfg.packs.add(t);
+            } else {
+                String[] parts = t.replaceFirst("^(?i)(https?://)?(www\\.)?github\\.com/", "").split("\\s+", 2);
+                String[] seg = parts[0].split("/");
+                if (seg.length < 2) {
+                    srcInfo.setText(L.t("w_bad"));
+                    return;
+                }
+                cfg.github.add(new Config.GitHub(seg[0] + "/" + seg[1].replaceAll("\\.git$", ""), parts.length > 1 ? parts[1].trim() : ""));
+            }
+            cfg.save(game);
+            link.setText("");
+            showSources();
+            recheck();
+        }
+
+        /** Looks again with the sources as they are now. */
+        void recheck() {
+            cfg.curseforgeKey = key.getText().trim();
+            cfg.save(game);
+            find.setEnabled(false);
+            header.setText(L.t("st_hashing", plan.mods == null ? 0 : plan.mods.size()));
+            new Thread(() -> {
+                State st = State.load(game);
+                Checker.Result res = Checker.check(cfg, st, game, plan.mc, plan.mods, false, s -> SwingUtilities.invokeLater(() -> header.setText(s)));
+                SwingUtilities.invokeLater(() -> {
+                    rows.clear();
+                    rows.addAll(res.items);
+                    plan.packIndex = res.packIndex;
+                    full = false;
+                    model.fireTableDataChanged();
+                    find.setEnabled(true);
+                    refresh();
+                    if (!res.errors.isEmpty()) header.setText("<html>" + String.join("<br>", res.errors) + "</html>");
+                });
+            }, "slowzupdater-recheck").start();
+        }
+
+        /** Each mod's source, in a table: default, Modrinth, CurseForge, off, or typed github:owner/repo / url:link. */
+        void perMod() {
+            JDialog d = new JDialog(frame, L.t("w_per_mod"), true);
+            JLabel wait = new JLabel(L.t("w_checking"));
+            wait.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+            d.setContentPane(wait);
+            d.setSize(760, 480);
+            d.setLocationRelativeTo(frame);
+            new Thread(() -> {
+                List<Checker.ModInfo> mods = Checker.discover(cfg, State.load(game), game, plan.mods, s -> {});
+                SwingUtilities.invokeLater(() -> fillPerMod(d, mods));
+            }, "slowzupdater-discover").start();
+            d.setVisible(true);
+            showSources();
+        }
+
+        void fillPerMod(JDialog d, List<Checker.ModInfo> mods) {
+            String dflt = L.t("w_follow"), off = L.t("w_off");
+            String[] choices = {dflt, "modrinth", "curseforge", off, "github:", "url:https://"};
+            AbstractTableModel m = new AbstractTableModel() {
+                final String[] cols = {L.t("col_name"), L.t("col_old"), L.t("w_found_on"), L.t("w_source")};
+
+                public int getRowCount() {
+                    return mods.size();
+                }
+
+                public int getColumnCount() {
+                    return 4;
+                }
+
+                public String getColumnName(int c) {
+                    return cols[c];
+                }
+
+                public boolean isCellEditable(int r, int c) {
+                    return c == 3;
+                }
+
+                public Object getValueAt(int r, int c) {
+                    Checker.ModInfo mi = mods.get(r);
+                    return switch (c) {
+                        case 0 -> mi.name;
+                        case 1 -> mi.version;
+                        case 2 -> (mi.modrinth ? "Modrinth " : "") + (mi.curseforge ? "CurseForge" : "");
+                        default -> {
+                            String s = cfg.modSources.get(mi.key);
+                            yield s == null ? dflt : s.equals("off") ? off : s;
+                        }
+                    };
+                }
+
+                public void setValueAt(Object v, int r, int c) {
+                    String s = v == null ? "" : v.toString().trim();
+                    Checker.ModInfo mi = mods.get(r);
+                    if (s.isEmpty() || s.equals(dflt)) cfg.modSources.remove(mi.key);
+                    else if (s.equals(off)) cfg.modSources.put(mi.key, "off");
+                    else if (s.equals("modrinth") || s.equals("curseforge")) cfg.modSources.put(mi.key, s);
+                    else if (s.matches("github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(#.+)?")) cfg.modSources.put(mi.key, s);
+                    else if (s.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) cfg.modSources.put(mi.key, "github:" + s);
+                    else if (s.matches("(?i)(url:)?https?://\\S+") && s.length() > 12) cfg.modSources.put(mi.key, s.startsWith("url:") ? s : "url:" + s);
+                    cfg.save(game);
+                    fireTableRowsUpdated(r, r);
+                }
+            };
+            JTable t = new JTable(m);
+            t.setRowHeight(24);
+            JComboBox<String> combo = new JComboBox<>(choices);
+            combo.setEditable(true);
+            t.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(combo));
+            t.getColumnModel().getColumn(0).setPreferredWidth(220);
+            t.getColumnModel().getColumn(3).setPreferredWidth(220);
+            JPanel p = new JPanel(new BorderLayout(6, 6));
+            p.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+            p.add(new JLabel("<html><div style='width:680px'>" + L.t("w_per_mod_help") + "</div></html>"), BorderLayout.NORTH);
+            p.add(new JScrollPane(t), BorderLayout.CENTER);
+            JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+            JButton allMr = new JButton(L.t("w_all_mr"));
+            allMr.addActionListener(e -> {
+                for (Checker.ModInfo mi : mods) if (mi.modrinth && !cfg.modSources.containsKey(mi.key)) cfg.modSources.put(mi.key, "modrinth");
+                cfg.save(game);
+                m.fireTableDataChanged();
+            });
+            JButton allCf = new JButton(L.t("w_all_cf"));
+            allCf.addActionListener(e -> {
+                for (Checker.ModInfo mi : mods) if (mi.curseforge && !cfg.modSources.containsKey(mi.key)) cfg.modSources.put(mi.key, "curseforge");
+                cfg.save(game);
+                m.fireTableDataChanged();
+            });
+            JButton ok = new JButton(L.t("close"));
+            ok.addActionListener(e -> {
+                if (t.isEditing()) t.getCellEditor().stopCellEditing();
+                d.dispose();
+            });
+            bottom.add(allMr);
+            bottom.add(allCf);
+            bottom.add(ok);
+            p.add(bottom, BorderLayout.SOUTH);
+            d.setContentPane(p);
+            d.revalidate();
+        }
+
         void refresh() {
             long n = rows.stream().filter(i -> i.selected && !i.manual()).count();
-            header.setText(full ? L.t("header_full", rows.size()) : L.t("header", rows.size()));
+            header.setText(full ? L.t("header_full", rows.size())
+                    : !rows.isEmpty() ? L.t("header", rows.size()) : cfg.configured() ? L.t("w_up_to_date") : L.t("w_unconfigured"));
             int r = table.getSelectedRow();
             Item sel = r < 0 ? null : rows.get(table.convertRowIndexToModel(r));
             open.setEnabled(sel != null && (sel.page != null || sel.manualUrl != null));
@@ -511,7 +742,7 @@ public final class Helper {
             rows.removeAll(gone);
             model.fireTableDataChanged();
             refresh();
-            if (rows.isEmpty()) skip();
+            refresh();
         }
 
         void loadFull() {
