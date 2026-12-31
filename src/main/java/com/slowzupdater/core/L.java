@@ -63,6 +63,29 @@ public final class L {
         k("reinstall", "Reinstalar o modpack inteiro", "Reinstall the whole modpack");
         k("reinstall_tip", "Baixa de novo todos os arquivos do modpack (e as configs dele), apagando os que ele não usa mais. Mods que você colocou por conta própria ficam.",
                 "Downloads every modpack file again (and its configs), deleting the ones it no longer uses. Mods you added yourself stay.");
+        k("c_self_later", "A versão nova do SlowzUpdater entra no lugar do jar de início quando o servidor desligar.", "The new SlowzUpdater replaces the start jar when the server shuts down.");
+        k("c_mode_pack", "Modo: modpack inteiro (.mrpack/.zip). \"modo mods\" troca para só mods individuais (.jar de cada release).", "Mode: whole modpack (.mrpack/.zip). \"mode mods\" switches to individual mods only (each release's .jar).");
+        k("c_mode_mods", "Modo: só mods individuais (.jar de cada release; os novos vêm sem * , escolha pelos números). \"modo pack\" volta ao modpack inteiro.", "Mode: individual mods only (each release's .jar; new ones come without *, pick them by number). \"mode pack\" goes back to the whole modpack.");
+        k("w_tutorial", "Tutorial", "Tutorial");
+        k("w_mode", "Modpack:", "Modpack:");
+        k("w_mode_pack", "Inteiro (.mrpack / .zip)", "Whole (.mrpack / .zip)");
+        k("w_mode_mods", "Só mods individuais (.jar)", "Individual mods only (.jar)");
+        k("w_mode_tip", "Inteiro: baixa o modpack todo (mods, configs, mods novos e removidos). Só mods individuais: lê cada release do GitHub e pega só os .jar; os mods que você tem são atualizados e os outros aparecem desmarcados para você escolher. Bem mais rápido.",
+                "Whole: the whole modpack (mods, configs, new and removed mods). Individual mods only: each GitHub release, its .jar files only; your mods are updated and the others show unticked for you to choose. Much faster.");
+        k("w_tutorial_text", "<b>Como usar o SlowzUpdater</b><br><br>"
+                + "<b>1. De onde atualizar.</b> Cole o link do modpack (GitHub dono/repo, página do Modrinth ou CurseForge) e clique em <i>+ Modpack</i>. Para um repositório com mods soltos, use <i>+ GitHub</i>. Também dá para escolher Modrinth ou CurseForge como fonte padrão, ou a fonte de cada mod em <i>Fonte de cada mod...</i>. Depois clique em <i>Procurar</i>.<br><br>"
+                + "<b>2. Modpack inteiro ou só mods.</b> <i>Inteiro</i> baixa o modpack completo (.mrpack/.zip) com configs e mods novos. <i>Só mods individuais</i> pega apenas os .jar de cada release: mais rápido, e você marca quais mods novos quer.<br><br>"
+                + "<b>3. A lista.</b> Marque o que quer atualizar. <i>Ignorar</i> esconde uma atualização; <i>Abrir página</i> mostra o mod no site.<br><br>"
+                + "<b>4. Os botões.</b> <i>Atualizar e abrir</i> fecha o jogo, troca os arquivos e abre o Minecraft de novo. <i>Abrir sem instalar</i> segue sem mudar nada. <i>Não abrir</i> cancela a partida.<br><br>"
+                + "Os arquivos trocados ficam guardados em <i>slowzupdater/backup</i>.",
+                "<b>How to use SlowzUpdater</b><br><br>"
+                + "<b>1. Where to update from.</b> Paste the modpack link (GitHub owner/repo, Modrinth or CurseForge page) and click <i>+ Modpack</i>. For a repository of loose mods use <i>+ GitHub</i>. You can also pick Modrinth or CurseForge as the default source, or each mod's source in <i>Each mod's source...</i>. Then click <i>Look up</i>.<br><br>"
+                + "<b>2. Whole modpack or mods only.</b> <i>Whole</i> downloads the full modpack (.mrpack/.zip) with configs and new mods. <i>Individual mods only</i> takes just each release's .jar files: faster, and you tick the new mods you want.<br><br>"
+                + "<b>3. The list.</b> Tick what to update. <i>Ignore</i> hides an update; <i>Open page</i> shows the mod's site.<br><br>"
+                + "<b>4. The buttons.</b> <i>Update and launch</i> closes the game, swaps the files and opens Minecraft again. <i>Launch without installing</i> goes on unchanged. <i>Don't launch</i> cancels.<br><br>"
+                + "Replaced files are kept in <i>slowzupdater/backup</i>.");
+        k("w_tutorial_windows", "<b>Windows: o launcher abre de novo?</b> Para trocar os mods o jogo precisa fechar (o Windows trava os arquivos enquanto ele roda). Ao ver o jogo fechar, o launcher (oficial, TLauncher etc.) se reabre sozinho, se estiver configurado assim; o SlowzUpdater abre só o Minecraft. Para o launcher não aparecer, nas configurações dele escolha <i>Fechar o launcher quando o jogo iniciar</i> (no oficial: Configurações &gt; Geral &gt; \"Quando o jogo iniciar\").",
+                "<b>Windows: the launcher opens again?</b> To swap mods the game has to close (Windows locks the files while it runs). When it sees the game close, the launcher (official, TLauncher...) reopens itself if set to; SlowzUpdater opens only Minecraft. To keep the launcher away, set it to <i>Close the launcher when the game starts</i> (official: Settings &gt; General &gt; \"When game starts\").");
         k("skip", "Abrir sem instalar", "Launch without installing");
         k("skip_tip", "Abre o jogo sem atualizar. Dá para atualizar depois pelo botão no menu principal.", "Opens the game without updating. You can update later from the main menu button.");
         k("update", "Atualizar e abrir", "Update and launch");
@@ -149,6 +172,7 @@ public final class L {
                 Fontes (de onde atualizar, nada é baixado sem você escolher):
                   modpack <link>    adiciona um modpack: GitHub (dono/repo), página do Modrinth ou CurseForge, ou link de .mrpack/.zip/manifest
                   modpacks          lista os modpacks; remover modpack 2 tira um
+                  modo mods         só mods individuais (.jar de cada release); modo pack volta ao modpack inteiro
                   fontes            lista os mods e de onde cada um atualiza
                   fonte 3 modrinth  escolhe a fonte de um mod (modrinth, curseforge, github:dono/repo, url:link, nenhuma); 2-5 vale para vários
                   fonte todos cf    fonte padrão dos mods sem fonte própria (modrinth, curseforge ou nenhuma)
@@ -167,6 +191,7 @@ public final class L {
                 Sources (where to update from; nothing is downloaded until you choose):
                   modpack <link>    adds a modpack: GitHub (owner/repo), a Modrinth or CurseForge page, or a .mrpack/.zip/manifest link
                   modpacks          lists the modpacks; remove modpack 2 takes one out
+                  mode mods         individual mods only (each release's .jar); mode pack back to the whole modpack
                   sources           lists the mods and where each one updates from
                   source 3 modrinth picks a mod's source (modrinth, curseforge, github:owner/repo, url:link, none); 2-5 for several
                   source all cf     default source for mods without their own (modrinth, curseforge or none)

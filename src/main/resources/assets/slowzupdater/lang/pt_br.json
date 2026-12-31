@@ -105,5 +105,8 @@
   "slowzupdater.mods.use.tip": "dono/repo (ou link do GitHub) = último release desse repositório; https://... = esse arquivo, atualiza quando ele mudar.",
   "slowzupdater.mods.bad_input": "Use dono/repo do GitHub ou um link https://",
   "slowzupdater.mods.bulk_done": "%s mods mudaram de fonte.",
-  "slowzupdater.mods.cf_key": "Coloque a chave do CurseForge em Fontes para o CurseForge funcionar."
+  "slowzupdater.mods.cf_key": "Coloque a chave do CurseForge em Fontes para o CurseForge funcionar.",
+  "slowzupdater.src.mode.pack": "Modpack: inteiro",
+  "slowzupdater.src.mode.mods": "Modpack: só mods (.jar)",
+  "slowzupdater.src.mode.tip": "Inteiro: baixa o modpack todo (.mrpack/.zip, com configs e mods novos). Só mods: lê cada release do GitHub e pega só os .jar; os seus mods atualizam e os outros aparecem desmarcados para escolher."
 }

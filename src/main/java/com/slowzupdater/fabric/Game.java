@@ -180,8 +180,8 @@ public final class Game {
         } catch (Exception e) {
             throw new IOException("gson not found", e);
         }
-        List<String> cmd = List.of(javaForHelper(), "-Xmx256m", "-Djava.awt.headless=false", "-cp",
-                self.toAbsolutePath() + File.pathSeparator + gson.toAbsolutePath(), "com.slowzupdater.core.Helper", mode, f.toString(), window ? "window" : "-");
+        // run from a copy: a helper running from the jar in mods/ keeps it locked on Windows (no self-update)
+        List<String> cmd = com.slowzupdater.core.HelperLaunch.command(dir(), self, gson, mode, f, window);
         Files.createDirectories(base);
         File log = base.resolve("helper.log").toFile();
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(dir().toFile());

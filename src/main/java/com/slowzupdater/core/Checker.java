@@ -191,7 +191,18 @@ public final class Checker {
         st.hashes.keySet().retainAll(seen);
         r.scanned = locals.size();
         Set<String> claimed = new HashSet<>();
+        boolean modsOnly = "mods".equals(cfg.packMode);
+        List<String> wholePacks = new ArrayList<>(), jarRepos = new ArrayList<>();
         for (String url : cfg.packs) {
+            if (modsOnly && url.matches("[\\w.-]+/[\\w.-]+")) jarRepos.add(url);
+            else if (!modsOnly) wholePacks.add(url);
+        }
+        // individual mods: each release's jars, no .mrpack / .zip (one cached API call per repository)
+        for (String repo : jarRepos) {
+            status.accept(L.t("st_github", repo));
+            run(r, "GitHub " + repo, () -> githubMany(new Config.GitHub(repo, ""), locals, claimed, r, true));
+        }
+        for (String url : wholePacks) {
             status.accept(L.t("st_pack", Net.host(url)));
             run(r, "modpack " + Net.host(url), () -> pack(cfg, st, game, mc, url, locals, claimed, fullPacks, r));
             Map<String, String> idx = r.packIndex.get(url);
@@ -495,18 +506,51 @@ public final class Checker {
      * files (.zip, .mrpack) in the same repository are not looked at.
      */
     private static void githubMany(Config.GitHub g, List<Local> locals, Set<String> claimed, Result r) throws IOException {
-        Map<String, Boolean> names = new HashMap<>();
+        githubMany(g, locals, claimed, r, false);
+    }
+
+    /**
+     * A repository holding the releases of several mods: only .jar assets count. Installed mods get their newest jar;
+     * with {@code offerNew} each other mod's newest release is offered too, unticked, for the player to choose.
+     */
+    private static void githubMany(Config.GitHub g, List<Local> locals, Set<String> claimed, Result r, boolean offerNew) throws IOException {
+        Map<String, JsonObject[]> newest = new LinkedHashMap<>();
         for (JsonElement re : releases(g.repo)) {
             JsonObject rel = re.getAsJsonObject();
             if (rel.has("draft") && rel.get("draft").getAsBoolean()) continue;
             for (JsonElement ae : rel.getAsJsonArray("assets")) {
                 String n = str(ae.getAsJsonObject(), "name").toLowerCase(Locale.ROOT);
-                if (n.endsWith(".jar") && !n.contains("-sources") && !n.contains("-dev")) names.put(base(n), true);
+                if (n.endsWith(".jar") && !n.contains("-sources") && !n.contains("-dev")) newest.putIfAbsent(base(n), new JsonObject[]{rel, ae.getAsJsonObject()});
             }
         }
+        Set<String> have = new HashSet<>();
         for (Local l : locals) {
-            if (claimed.contains(l.rel) || !names.containsKey(base(l.fileName))) continue;
+            String b = base(l.fileName);
+            if (!newest.containsKey(b)) continue;
+            have.add(b);
+            if (claimed.contains(l.rel)) continue;
             github(new Config.GitHub(g.repo, ""), List.of(l), claimed, r, l);
+        }
+        if (!offerNew) return;
+        for (Map.Entry<String, JsonObject[]> e : newest.entrySet()) {
+            if (have.contains(e.getKey())) continue;
+            JsonObject rel = e.getValue()[0], asset = e.getValue()[1];
+            String an = str(asset, "name");
+            Item it = new Item();
+            it.id = "github:" + g.repo + "/" + e.getKey();
+            it.name = prettyName(an);
+            it.newVersion = fileVersion(an);
+            it.fileName = an;
+            it.dest = "mods/" + an;
+            it.url = str(asset, "browser_download_url");
+            String digest = str(asset, "digest");
+            if (digest.startsWith("sha256:")) it.sha256 = digest.substring(7);
+            it.size = asset.has("size") ? asset.get("size").getAsLong() : 0;
+            it.source = "GitHub " + str(rel, "tag_name");
+            it.channel = rel.has("prerelease") && rel.get("prerelease").getAsBoolean() ? "beta" : "release";
+            it.page = str(rel, "html_url");
+            it.selected = false;
+            r.items.add(it);
         }
     }
 

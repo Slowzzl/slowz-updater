@@ -397,7 +397,13 @@ public final class UpdaterScreen extends Screen {
             def.setTooltip(Tooltip.create(Component.translatable("slowzupdater.src.default.tip")));
             toggle("slowzupdater.src.ask", c.askOnLaunch, v -> c.askOnLaunch = v, left + bw + 4, 30, bw);
             toggle("slowzupdater.src.launch", c.checkOnLaunch, v -> c.checkOnLaunch = v, left + 2 * (bw + 4), 30, bw);
-            EditBox keyBox = new EditBox(font, left + 150, 57, w - 150, 16, Component.translatable("slowzupdater.src.cf"));
+            Button mode = addRenderableWidget(Button.builder(Component.translatable("mods".equals(c.packMode) ? "slowzupdater.src.mode.mods" : "slowzupdater.src.mode.pack"), b -> {
+                c.packMode = "mods".equals(c.packMode) ? "pack" : "mods";
+                changed = true;
+                rebuildWidgets();
+            }).bounds(left + w - 170, 55, 170, 20).build());
+            mode.setTooltip(Tooltip.create(Component.translatable("slowzupdater.src.mode.tip")));
+            EditBox keyBox = new EditBox(font, left + 150, 57, w - 150 - 176, 16, Component.translatable("slowzupdater.src.cf"));
             keyBox.setMaxLength(128);
             keyBox.setValue(key);
             keyBox.setHint(Component.translatable("slowzupdater.src.cf.hint"));

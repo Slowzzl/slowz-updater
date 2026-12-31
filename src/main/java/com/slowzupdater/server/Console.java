@@ -8,6 +8,7 @@ import com.slowzupdater.core.Data.ModJar;
 import com.slowzupdater.core.Data.Plan;
 import com.slowzupdater.core.Data.State;
 import com.slowzupdater.core.Data.Version;
+import com.slowzupdater.core.HelperLaunch;
 import com.slowzupdater.core.L;
 
 import java.io.ByteArrayOutputStream;
@@ -129,15 +130,24 @@ public final class Console {
             p.write(Plan.pending(game));
             say(L.t("c_later"));
             say(L.t("c_tip"));
+            // Windows keeps every jar of a running server locked (this updater's own too): a helper process,
+            // started from a copy of this jar, waits for the server to end and then puts the files in place
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 try {
+                    Path planFile = game.resolve("slowzupdater").resolve("apply-plan.json");
                     Plan q = Plan.read(Plan.pending(game));
-                    List<String> errors = Applier.apply(q, 0, s -> {});
-                    // what is left (files Windows still holds) stays queued for the next start
-                    if (errors.isEmpty()) Files.deleteIfExists(Plan.pending(game));
-                    else q.write(Plan.pending(game));
-                    report(errors, q.items.size());
-                } catch (Exception ignored) {
+                    q.pid = ProcessHandle.current().pid();
+                    q.relaunch = new ArrayList<>();
+                    q.write(planFile);
+                    Path self = Path.of(Console.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+                    Path gson = Path.of(com.google.gson.Gson.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+                    ProcessBuilder pb = new ProcessBuilder(HelperLaunch.command(game, self, gson, "apply", planFile, false)).directory(game.toFile());
+                    java.io.File log = game.resolve("slowzupdater").resolve("helper.log").toFile();
+                    pb.redirectErrorStream(true);
+                    pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log));
+                    pb.start();
+                } catch (Exception e) {
+                    say(L.t("c_fail", e.getMessage()));
                 }
             }, "slowzupdater-exit"));
         } catch (Exception e) {
@@ -252,6 +262,17 @@ public final class Console {
                         say(L.t("c_pack_removed", cfg.packs.remove(Integer.parseInt(m.group(1)) - 1)));
                         cfg.save(game);
                     } else say(L.t("c_unknown", raw));
+                }
+                case "modo", "mode" -> {
+                    String v = rest.toLowerCase(Locale.ROOT);
+                    if (v.startsWith("mod") || v.startsWith("jar") || v.startsWith("indiv")) cfg.packMode = "mods";
+                    else if (v.startsWith("pack") || v.startsWith("inteiro") || v.startsWith("whole")) cfg.packMode = "pack";
+                    if (!v.isEmpty()) {
+                        cfg.save(game);
+                        r = Checker.check(cfg, st, game, mc, ModJar.scan(game), false, s -> {});
+                        items = show(r);
+                    }
+                    say(L.t("mods".equals(cfg.packMode) ? "c_mode_mods" : "c_mode_pack"));
                 }
                 case "chave", "key" -> {
                     cfg.curseforgeKey = rest;
@@ -504,6 +525,11 @@ public final class Console {
                 for (Path p : ds) {
                     ModJar m = ModJar.read(p);
                     if (m == null || !"slowzupdater".equals(m.id) || Version.compare(m.version, Version.V) <= 0) continue;
+                    if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+                        selfUpdateAtExit(game, self, p);
+                        return;
+                    }
+                    // Linux / macOS: a new file moved over the old one; this Java keeps reading the old (unlinked) one
                     Path tmp = self.resolveSibling(self.getFileName() + ".new");
                     Files.copy(p, tmp, StandardCopyOption.REPLACE_EXISTING);
                     Files.move(tmp, self, StandardCopyOption.REPLACE_EXISTING);
@@ -511,8 +537,42 @@ public final class Console {
                     return;
                 }
             }
-        } catch (Exception ignored) {
-            // Windows keeps the running jar locked: it is replaced next time
+        } catch (Exception e) {
+            say(L.t("c_fail", e.getMessage()));
         }
+    }
+
+    /**
+     * Windows keeps the start jar locked while the server runs from it: a copy of the new jar is staged now, and when
+     * the server ends a helper (run from another copy) waits for this Java to exit and swaps the start jar.
+     */
+    private static void selfUpdateAtExit(Path game, Path self, Path newer) throws IOException {
+        Path staged = com.slowzupdater.core.Applier.staging(game).resolve("start-" + newer.getFileName());
+        Files.createDirectories(staged.getParent());
+        Files.copy(newer, staged, StandardCopyOption.REPLACE_EXISTING);
+        say(L.t("c_self_later"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                Item it = new Item();
+                it.id = "self:start-jar";
+                it.name = "SlowzUpdater (" + self.getFileName() + ")";
+                String rel = game.relativize(self).toString().replace('\\', '/');
+                it.oldFile = rel;
+                it.dest = rel;
+                it.fileName = self.getFileName().toString();
+                it.staged = staged.toString();
+                it.url = "file:" + staged;
+                Plan p = plan(game, List.of(it));
+                p.relaunch = new ArrayList<>();
+                Path planFile = game.resolve("slowzupdater").resolve("self-plan.json");
+                p.write(planFile);
+                Path gson = Path.of(com.google.gson.Gson.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+                ProcessBuilder pb = new ProcessBuilder(HelperLaunch.command(game, self, gson, "apply", planFile, false)).directory(game.toFile());
+                pb.redirectErrorStream(true);
+                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(game.resolve("slowzupdater").resolve("helper.log").toFile()));
+                pb.start();
+            } catch (Exception ignored) {
+            }
+        }, "slowzupdater-self"));
     }
 }

@@ -366,6 +366,12 @@ public final class Data {
         public List<GitHub> github = new ArrayList<>();
         /** modpack links: .mrpack, .zip (CurseForge), modrinth.index.json or manifest.json (a GitHub release or raw link, for example) */
         public List<String> packs = new ArrayList<>();
+        /**
+         * How modpack links are used: "pack" = the whole modpack (.mrpack / .zip / page, with its configs), "mods" =
+         * only mod jars: a GitHub modpack repository is read release by release, each release's .jar files only
+         * (.mrpack / .zip skipped); installed mods are updated and the rest are offered unticked, to choose.
+         */
+        public String packMode = "pack";
         /** updates the player chose to ignore (id@version) */
         public List<String> ignored = new ArrayList<>();
         /** file names in mods/ that are never touched */

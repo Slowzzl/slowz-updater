@@ -68,6 +68,10 @@ public final class Helper {
         Path planFile = Path.of(args[1]);
         Plan plan = Plan.read(planFile);
         L.setLang(plan.lang);
+        try {
+            HelperLaunch.cleanup(Path.of(plan.gameDir), Path.of(Helper.class.getProtectionDomain().getCodeSource().getLocation().toURI()));
+        } catch (Exception ignored) {
+        }
         boolean window = args.length > 2 && args[2].equals("window");
         if (mode.equals("choose")) {
             theme();
@@ -443,6 +447,9 @@ public final class Helper {
             row1.add(none);
             row1.add(ignore);
             row1.add(open);
+            JButton tut = new JButton(L.t("w_tutorial"));
+            tut.addActionListener(e -> tutorial(frame));
+            row1.add(tut);
             if (!cfg.packs.isEmpty()) {
                 reinstall = new JButton(L.t("reinstall"));
                 reinstall.setToolTipText("<html><div style='width:280px'>" + L.t("reinstall_tip") + "</div></html>");
@@ -497,6 +504,13 @@ public final class Helper {
         JButton find;
         JLabel srcInfo;
 
+        /** How the updater works, in plain words (with the Windows launcher note). */
+        void tutorial(java.awt.Component parent) {
+            boolean win = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
+            String html = "<html><div style='width:520px'>" + L.t("w_tutorial_text") + (win ? "<br><br>" + L.t("w_tutorial_windows") : "") + "</div></html>";
+            javax.swing.JOptionPane.showMessageDialog(parent, html, L.t("w_tutorial"), javax.swing.JOptionPane.INFORMATION_MESSAGE);
+        }
+
         /** Where to update from, right in this window: modpack / GitHub link, default source, CurseForge key, each mod. */
         JPanel sourcesBar() {
             JPanel box = new JPanel();
@@ -537,6 +551,16 @@ public final class Helper {
             key = new JTextField(cfg.curseforgeKey, 16);
             key.setToolTipText(L.t("w_cf_key_tip"));
             b.add(key);
+            b.add(new JLabel("   " + L.t("w_mode")));
+            JComboBox<String> mode = new JComboBox<>(new String[]{L.t("w_mode_pack"), L.t("w_mode_mods")});
+            mode.setSelectedIndex("mods".equals(cfg.packMode) ? 1 : 0);
+            mode.setToolTipText("<html><div style='width:320px'>" + L.t("w_mode_tip") + "</div></html>");
+            mode.addActionListener(e -> {
+                cfg.packMode = mode.getSelectedIndex() == 1 ? "mods" : "pack";
+                cfg.save(game);
+                recheck();
+            });
+            b.add(mode);
             JButton per = new JButton(L.t("w_per_mod"));
             per.setToolTipText(L.t("w_per_mod_tip"));
             per.addActionListener(e -> perMod());
